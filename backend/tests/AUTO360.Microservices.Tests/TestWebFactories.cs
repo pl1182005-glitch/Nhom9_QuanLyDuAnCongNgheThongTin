@@ -1,9 +1,11 @@
 using AUTO360.Catalog.API.Persistence;
+using AUTO360.Configurator.API.Services;
 using AUTO360.Identity.API.Persistence;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace AUTO360.Microservices.Tests;
 
@@ -46,6 +48,29 @@ public sealed class CatalogApiFactory : WebApplicationFactory<AUTO360.Catalog.AP
     }
 }
 
+public sealed class ConfiguratorApiFactory(CatalogApiFactory catalogFactory)
+    : WebApplicationFactory<AUTO360.Configurator.API.Program>
+{
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment("Development");
+        builder.ConfigureAppConfiguration((_, config) =>
+        {
+            config.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["RabbitMq:Enabled"] = "false"
+            });
+        });
+        builder.ConfigureServices(services =>
+        {
+            // Wire Configurator -> Catalog HTTP client directly to Catalog's TestServer for real HTTP contract verification
+            services.RemoveAll<ICatalogPricingClient>();
+            services.AddScoped<ICatalogPricingClient>(_ =>
+                new ResilientCatalogPricingClient(catalogFactory.CreateClient()));
+        });
+    }
+}
+
 public sealed class GatewayApiFactory : WebApplicationFactory<AUTO360.Gateway.Program>
 {
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -56,13 +81,23 @@ public sealed class GatewayApiFactory : WebApplicationFactory<AUTO360.Gateway.Pr
 
 public sealed class MicroservicesTestFixture : IDisposable
 {
-    public IdentityApiFactory Identity { get; } = new();
-    public CatalogApiFactory Catalog { get; } = new();
-    public GatewayApiFactory Gateway { get; } = new();
+    public IdentityApiFactory Identity { get; }
+    public CatalogApiFactory Catalog { get; }
+    public ConfiguratorApiFactory Configurator { get; }
+    public GatewayApiFactory Gateway { get; }
+
+    public MicroservicesTestFixture()
+    {
+        Identity = new IdentityApiFactory();
+        Catalog = new CatalogApiFactory();
+        Configurator = new ConfiguratorApiFactory(Catalog);
+        Gateway = new GatewayApiFactory();
+    }
 
     public void Dispose()
     {
         Gateway.Dispose();
+        Configurator.Dispose();
         Catalog.Dispose();
         Identity.Dispose();
     }

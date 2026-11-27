@@ -25,6 +25,7 @@
     <ProjectReference Include="..\..\src\ApiGateway\AUTO360.Gateway\AUTO360.Gateway.csproj" />
     <ProjectReference Include="..\..\src\Services\Identity\AUTO360.Identity.API\AUTO360.Identity.API.csproj" />
     <ProjectReference Include="..\..\src\Services\Catalog\AUTO360.Catalog.API\AUTO360.Catalog.API.csproj" />
+    <ProjectReference Include="..\..\src\Services\Configurator\AUTO360.Configurator.API\AUTO360.Configurator.API.csproj" />
   </ItemGroup>
 
 </Project>

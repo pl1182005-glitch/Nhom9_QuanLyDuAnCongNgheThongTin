@@ -10,14 +10,12 @@
 - **Phase 0 – Planning & Technical Validation:** Hoàn tất (3D GLB Color Interpolation POC — `7/7` Vitest PASS, `storage/models/poc-coupe.glb`).
 - **Phase 1 – Baseline Checkpoint (Legacy Monolith):** Đã lưu checkpoint Git tại tag **`v0.2.0-monolith-checkpoint`** (`d47b017`), bảo toàn mã nguồn cũ tại `backend/legacy/` và database lịch sử `AUTO360_DB` không xóa bỏ.
 - **Phase A – Microservices Architecture Migration:** Hoàn tất (30 Skills trong `.agents/skills/` bao gồm `auto360-microservices`, bộ tài liệu Microservices đầy đủ trong `docs/` kèm sơ đồ Mermaid, ADR chọn `RabbitMQ.Client 7.3.0` Apache-2.0 thay MassTransit commercial).
-- **Phase B – Core Microservices Vertical Slice (ĐÃ HOÀN TẤT & NGHIỆM THU):**
-  - `BuildingBlocks/*` (5 thư viện kỹ thuật thuần: `Contracts`, `Security`, `Observability`, `Web`, `Messaging` — không chứa `DbContext` nghiệp vụ).
-  - `AUTO360.Gateway` (`:5000`, YARP Reverse Proxy, JWT perimeter + edge invalid-token rejection, `AuthorizationPolicy`, per-user/IP rate limiter, Correlation ID propagation, Security Headers/CSP).
-  - `AUTO360.Identity.API` (`:5011`, DB độc lập `auto360_identity_db` — 15 bảng, Auth, JWT 15p, HttpOnly Refresh Token Rotation + atomic `ExecuteUpdateAsync` + Reuse Detection, CSRF double-submit, Dynamic RBAC 37 quyền / 8 vai trò, chống tự nâng quyền, bảo vệ Last SuperAdmin, Transactional Outbox).
-  - `AUTO360.Catalog.API` (`:5012`, DB độc lập `auto360_catalog_db` — 18 bảng, 8 Brands, 24 CarModels, 30 CarVariants, 180 Specs, 7 Car3DAssets placeholder GLB, Defense-in-Depth JWT, Outbox `CarPriceChangedV1`, Idempotent Consumer `UserRegisteredAuditHandler`, static `/storage`).
-  - `frontend/customer` (`:5173`) và `frontend/admin` (`:5174/admin/`) đã kết nối hoàn toàn qua **`AUTO360.Gateway` (`:5000`)**.
-  - **Đã pass Code Review độc lập + Fix Pass (7/7 Critical, 9/9 Important):** `13/13` xUnit Microservices Tests PASSED, Live Gateway Proxy Smoke PASSED, Frontends Build & Tests PASSED, `SECRET_HYGIENE_CLEAN`.
-- **Giai đoạn kế tiếp:** **Phase C – Configurator Service (`auto360_configurator_db`), Option Compatibility Engine & Interactive 3D Showroom / Car Configurator UI**.
+- **Phase B – Core Microservices Vertical Slice (`v0.3.0-microservices-phaseB`):** Hoàn tất (`BuildingBlocks/*`, `AUTO360.Gateway :5000`, `Identity.API :5011` → `auto360_identity_db`, `Catalog.API :5012` → `auto360_catalog_db`).
+- **Phase C – Configurator Service & Luxury 3D Customer Portal (ĐÃ HOÀN TẤT & NGHIỆM THU):**
+  - `AUTO360.Configurator.API` (`:5013` → `auto360_configurator_db`, 10 bảng, 6 nhóm / 23 tùy chọn PBR / 6 quy tắc `Includes`/`Requires`/`Conflicts`, `OptionCompatibilityEngine` server-side, `ResilientCatalogPricingClient` + `CarPriceChangedConsumerHandler`, Outbox `ConfigurationSavedV1`, `ShareCode`, My Garage).
+  - Customer Portal (`frontend/customer`) đầy đủ: Trang chủ GSAP, Danh mục lọc URL-sync, Chi tiết xe đa phiên bản, **Showroom 3D & Car Configurator** (Three.js/R3F/Drei lazy-loaded, nội suy màu sơn PBR thời gian thực, 5 góc máy, tự động giải quyết xung đột gói, lưu & chia sẻ mã `A360-XXXXXXXX`), So sánh 2–4 xe, Garage cá nhân + silent 401 refresh interceptor.
+  - **Đã pass Code Review độc lập Phase C (7/7 Critical, 13/13 Important):** `17/17` xUnit Microservices Tests PASSED, Live 4-Service Gateway Smoke PASSED, `4/4` Customer Vitest & 2 Frontend Builds PASSED, `SECRET_HYGIENE_CLEAN`.
+- **Giai đoạn kế tiếp:** **Phase D – Inventory Service (`auto360_inventory_db`), Sales Service (`auto360_sales_db`), Payment Service (`auto360_payment_db`) & Order/Deposit Saga**.
 
 Xem chi tiết tại [docs/PROGRESS.md](docs/PROGRESS.md), [docs/MICROSERVICES_ARCHITECTURE.md](docs/MICROSERVICES_ARCHITECTURE.md) và [docs/TEST_REPORT.md](docs/TEST_REPORT.md).
 

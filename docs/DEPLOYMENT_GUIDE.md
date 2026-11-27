@@ -22,7 +22,7 @@
 |---|---|---|---|
 | **`auto360_identity_db`** | `AUTO360.Identity.API` (`:5011`) | **ONLINE (15 bảng)** | Identity, RBAC, RefreshTokens, AuditLogs, Outbox/Inbox |
 | **`auto360_catalog_db`** | `AUTO360.Catalog.API` (`:5012`) | **ONLINE (18 bảng)** | Brands, Models, Variants, Specs, 3D Assets, Outbox/Inbox |
-| `auto360_configurator_db` | `AUTO360.Configurator.API` (`:5013`) | Planned (Phase C) | Options, OptionRules, Configurations |
+| **`auto360_configurator_db`** | `AUTO360.Configurator.API` (`:5013`) | **ONLINE (10 bảng)** | OptionGroups, Options, OptionRules, VariantPriceSnapshots, SavedConfigurations, Outbox/Inbox |
 | `auto360_inventory_db` | `AUTO360.Inventory.API` (`:5014`) | Planned (Phase D) | Showrooms, VIN Inventory, Reservations |
 | `auto360_sales_db` | `AUTO360.Sales.API` (`:5015`) | Planned (Phase D) | CRM, Quotations, Orders, OrderSaga |
 | `auto360_payment_db` | `AUTO360.Payment.API` (`:5016`) | Planned (Phase D) | Deposit Payments (Sandbox), Refunds |
@@ -50,6 +50,10 @@ dotnet user-secrets set "Seed:DemoPassword" "<STRONG_DEV_DEMO_PASSWORD>" --proje
 # 3. Catalog Service (chỉ truy cập auto360_catalog_db)
 dotnet user-secrets set "ConnectionStrings:CatalogDb" "Server=LAPTOP-89PPR49Q;Database=auto360_catalog_db;Trusted_Connection=True;TrustServerCertificate=True;" --project backend\src\Services\Catalog\AUTO360.Catalog.API
 dotnet user-secrets set "Jwt:SecretKey" "<SHARED_JWT_SECRET_MIN_64_CHARS>" --project backend\src\Services\Catalog\AUTO360.Catalog.API
+
+# 4. Configurator Service (chỉ truy cập auto360_configurator_db)
+dotnet user-secrets set "ConnectionStrings:ConfiguratorDb" "Server=LAPTOP-89PPR49Q;Database=auto360_configurator_db;Trusted_Connection=True;TrustServerCertificate=True;" --project backend\src\Services\Configurator\AUTO360.Configurator.API
+dotnet user-secrets set "Jwt:SecretKey" "<SHARED_JWT_SECRET_MIN_64_CHARS>" --project backend\src\Services\Configurator\AUTO360.Configurator.API
 ```
 
 > Lưu ý: Không thêm `MultipleActiveResultSets=True` để EF Core bật đầy đủ SQL Server transaction savepoints.
@@ -62,16 +66,19 @@ dotnet user-secrets set "Jwt:SecretKey" "<SHARED_JWT_SECRET_MIN_64_CHARS>" --pro
 # Áp dụng Migration độc lập cho từng database
 dotnet ef database update --project backend\src\Services\Identity\AUTO360.Identity.API --startup-project backend\src\Services\Identity\AUTO360.Identity.API
 dotnet ef database update --project backend\src\Services\Catalog\AUTO360.Catalog.API --startup-project backend\src\Services\Catalog\AUTO360.Catalog.API
+dotnet ef database update --project backend\src\Services\Configurator\AUTO360.Configurator.API --startup-project backend\src\Services\Configurator\AUTO360.Configurator.API
 
-# Khởi chạy 3 service (3 terminal)
+# Khởi chạy 4 service (4 terminal)
 dotnet run --project backend\src\Services\Identity\AUTO360.Identity.API --urls http://localhost:5011
 dotnet run --project backend\src\Services\Catalog\AUTO360.Catalog.API --urls http://localhost:5012
+dotnet run --project backend\src\Services\Configurator\AUTO360.Configurator.API --urls http://localhost:5013
 dotnet run --project backend\src\ApiGateway\AUTO360.Gateway --urls http://localhost:5000
 ```
 
 Script SQL DDL idempotent đã được xuất sẵn để chạy/đối chiếu trực tiếp trên SSMS:
 - `database/scripts/identity_001_Initial.sql`
 - `database/scripts/catalog_001_Initial.sql`
+- `database/scripts/configurator_002_FullSchema_Idempotent.sql`
 
 ---
 

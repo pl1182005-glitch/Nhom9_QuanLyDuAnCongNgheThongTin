@@ -159,6 +159,8 @@ public class Program
                         "/api/v1/cars -> Catalog.API",
                         "/api/v1/variants -> Catalog.API",
                         "/api/v1/assets3d -> Catalog.API",
+                        "/api/v1/options -> Configurator.API",
+                        "/api/v1/configurations -> Configurator.API",
                         "/storage -> Catalog.API"
                     }
                 }));

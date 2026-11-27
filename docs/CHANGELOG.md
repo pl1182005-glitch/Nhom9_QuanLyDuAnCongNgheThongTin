@@ -4,6 +4,26 @@ Tất cả các thay đổi đáng chú ý của dự án được ghi nhận t�
 
 ---
 
+## [0.4.0-microservices-phaseC] – 2026-11-27
+
+### Added
+- Microservice độc lập **`AUTO360.Configurator.API`** (`:5013` → `auto360_configurator_db`, 10 bảng SQL Server, 2 EF Core Migrations `InitialConfiguratorCreate` + `ConfiguratorReviewHardening`, DDL idempotent `database/scripts/configurator_002_FullSchema_Idempotent.sql`).
+- Động cơ **`OptionCompatibilityEngine`** tính toán server-side: Single/SubCategory exclusivity, `Includes` (`0 ₫` miễn phí + tính `PackageSavings` ròng chính xác), `Requires`, `Conflicts`, chống vòng lặp `RuleCycle`, xác thực toàn diện sau vòng lặp.
+- Tích hợp liên dịch vụ chuẩn Microservices: `GET /api/v1/variants/{id}` trên `Catalog.API`, `ResilientCatalogPricingClient` trên `Configurator.API` với local read-model `VariantPriceSnapshots` (atomic cache-miss upsert + xóa cache khi `404`), đồng bộ bất đồng bộ qua Idempotent Consumer `CarPriceChangedConsumerHandler` (có guard timestamp chống out-of-order) và Outbox nguyên tử `ConfigurationSavedV1`.
+- Cấu hình định tuyến YARP fail-closed trên `AUTO360.Gateway` (`Order: 1` cho route public tường minh, `Order: 2` `AuthorizationPolicy: default` cho catch-all `/api/v1/configurations/{**catch-all}`) và tích hợp `configurator-api` vào `docker-compose.yml` + `.env.example`.
+- Hoàn thiện giao diện **Customer Portal Luxury** (`frontend/customer/`): `SiteHeader` (Mega-Menu 8 thương hiệu & kiểu dáng), `AuthModal` + single-flight silent 401 refresh interceptor, `HomePage` (GSAP reduced-motion), `CatalogPage` (URL-sync filters + debounced search), `CarDetailPage`, flagship **`ConfiguratorPage`** (Three.js/R3F/Drei lazy-loaded, PBR paint interpolation mượt từng frame, 5 góc camera, server-side conflict resolution & 1-click Auto-Resolve, lưu cấu hình & `ShareCode`), `ComparePage` (so sánh 2–4 xe) và `MyGaragePage`.
+- Mở rộng `AUTO360.Microservices.Tests` lên **17/17 tests** và Customer Portal Vitest lên **4/4 tests**.
+
+### Fixed (Phase C Independent Code Review Hardening — 7/7 Critical & 13/13 Important)
+- Thêm single-flight silent 401 refresh interceptor + loại trừ `Bearer` trên các endpoint `/api/v1/auth/*` ở `apiClient.ts` để phiên không bị khóa sau 15 phút.
+- Sửa race condition PK `2627` trong `EnsureVariantSnapshotAsync`, xóa cache khi Catalog trả `404`, không nuốt `OperationCanceledException`.
+- Sửa 4 lỗi logic trong `OptionCompatibilityEngine` (tính lại `includedByPackage` từ gói còn tồn tại, kiểm tra lại toàn bộ `Exclusive`/`Requires`/`Conflicts` sau vòng lặp, tránh nhân đôi conflict `Requires`, tính `PackageSavings` ròng).
+- Sửa `paintEngine.disposeResources` chỉ hủy material clone (không dispose shared textures của `useGLTF`), thêm `ModelErrorBoundary`, giữ `<Canvas>` khi `webglcontextlost` + dọn listener, re-bake `<Environment>` & `toneMappingExposure` khi đổi Ngày/Đêm, chuyển `ContactShadows` về `frames={1}` tối ưu RTX 3050.
+- Thêm `AbortController` + sequence guard cho `POST /evaluate` trong `ConfiguratorPage`, khóa toggle các mục đã bao gồm miễn phí trong gói, gate truy vấn khi mở `ShareCode`, và thêm `isRestoringSession` + xử lý lỗi rõ ràng cho `MyGaragePage`.
+- Bảo toàn dữ liệu snapshot `SavedConfigurationItems` không lọc theo `!Option.IsDeleted`, bổ sung filtered unique index `UX_OptionRules_Global`, giới hạn `SelectedOptionCodes <= 64`, ẩn `UserId` trên share ẩn danh và cho phép chủ sở hữu xem cấu hình riêng tư.
+
+---
+
 ## [0.3.0-microservices-phaseB] – 2026-11-27
 
 ### Changed (Official Architectural Migration)

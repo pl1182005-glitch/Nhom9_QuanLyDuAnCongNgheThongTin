@@ -58,6 +58,11 @@ public sealed class CarsController(ICatalogService catalogService) : ControllerB
 [Route("api/v1/variants")]
 public sealed class VariantsController(ICatalogService catalogService) : ControllerBase
 {
+    [HttpGet("{id:guid}")]
+    [AllowAnonymous]
+    public async Task<ActionResult<VariantPricingLookupDto>> GetPricingLookup(Guid id, CancellationToken ct) =>
+        Ok(await catalogService.GetVariantPricingLookupAsync(id, ct));
+
     [HttpPatch("{id:guid}/price")]
     [HasPermission(PermissionCodes.VehicleUpdate)]
     public async Task<ActionResult<CarVariantDetailDto>> UpdatePrice(

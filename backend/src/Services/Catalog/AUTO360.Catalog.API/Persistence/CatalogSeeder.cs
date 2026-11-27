@@ -252,7 +252,7 @@ public sealed partial class CatalogSeeder(CatalogServiceDbContext db)
         asset.MaterialMappings.Add(new MaterialMapping { SemanticRole = SemanticMaterialRole.SeatLeather, TargetMaterialPattern = "Mat_InteriorLeather", DefaultHexColor = "#232428" });
         asset.MaterialMappings.Add(new MaterialMapping { SemanticRole = SemanticMaterialRole.Headlight, TargetMaterialPattern = "Mat_Headlight" });
         asset.MaterialMappings.Add(new MaterialMapping { SemanticRole = SemanticMaterialRole.Taillight, TargetMaterialPattern = "Mat_Taillight" });
-        asset.MeshMappings.Add(new MeshMapping { OptionCode = "EXT_REAR_WING_CARBON", TargetMeshPattern = "Rear_Wing", ActionType = MeshActionType.ToggleVisibility, DefaultVisible = true });
+        asset.MeshMappings.Add(new MeshMapping { OptionCode = "EXT_REAR_WING_CARBON", TargetMeshPattern = "Rear_Wing", ActionType = MeshActionType.ToggleVisibility, DefaultVisible = false });
         asset.CameraPresets.Add(new CameraPreset { PresetCode = "CINEMATIC", Label = "Điện ảnh", PosX = 4.5m, PosY = 1.75m, PosZ = 4.6m, TargetY = 0.55m, Fov = 38m, LinkedOptionGroupCode = "EXTERIOR", DisplayOrder = 1 });
         asset.CameraPresets.Add(new CameraPreset { PresetCode = "FRONT", Label = "Phía trước", PosX = 0m, PosY = 1.35m, PosZ = 5.4m, TargetY = 0.55m, Fov = 38m, DisplayOrder = 2 });
         asset.CameraPresets.Add(new CameraPreset { PresetCode = "REAR", Label = "Phía sau", PosX = 0m, PosY = 1.45m, PosZ = -5.4m, TargetY = 0.55m, Fov = 38m, DisplayOrder = 3 });

@@ -37,6 +37,10 @@ public sealed record Asset3DDetailDto(
 
 public sealed record CatalogSummaryDto(int Brands, int CarModels, int CarVariants, int Assets3D, string Database);
 
+public sealed record VariantPricingLookupDto(
+    Guid Id, Guid CarModelId, string BrandName, string ModelName, string ModelSlug,
+    string VariantName, string VariantSlug, decimal BasePrice, decimal DepositAmount, string? ThumbnailUrl);
+
 public sealed record CarQueryFilter(
     string? Q, string? Brand, string? Segment, string? BodyType, string? FuelType,
     decimal? MinPrice, decimal? MaxPrice, int? Year, byte? Seats, int? MinHp,
@@ -68,6 +72,7 @@ public interface ICatalogService
     Task<object> GetLookupsAsync(CancellationToken ct = default);
     Task<PagedResult<CarCardDto>> GetCarsAsync(CarQueryFilter filter, CancellationToken ct = default);
     Task<CarDetailDto> GetCarBySlugAsync(string slug, CancellationToken ct = default);
+    Task<VariantPricingLookupDto> GetVariantPricingLookupAsync(Guid variantId, CancellationToken ct = default);
     Task<CarVariantDetailDto> UpdateVariantPriceAsync(Guid variantId, UpdateVariantPriceRequest req, CancellationToken ct = default);
     Task<Asset3DDetailDto> GetActiveAsset3DByVariantAsync(Guid variantId, CancellationToken ct = default);
 }
@@ -228,6 +233,30 @@ public sealed class CatalogService(
             model.Images.OrderBy(i => i.DisplayOrder).Select(i => i.Url).ToList());
     }
 
+    public async Task<VariantPricingLookupDto> GetVariantPricingLookupAsync(Guid variantId, CancellationToken ct = default)
+    {
+        var variant = await db.CarVariants.AsNoTracking()
+            .Where(v => v.Id == variantId
+                && v.Status == PublishStatus.Published
+                && v.CarModel.Status == PublishStatus.Published
+                && v.CarModel.Brand.IsActive)
+            .Select(v => new VariantPricingLookupDto(
+                v.Id,
+                v.CarModelId,
+                v.CarModel.Brand.Name,
+                v.CarModel.Name,
+                v.CarModel.Slug,
+                v.Name,
+                v.Slug,
+                v.BasePrice,
+                v.DepositAmount,
+                v.CarModel.Images.OrderBy(i => i.DisplayOrder).Select(i => i.Url).FirstOrDefault()))
+            .FirstOrDefaultAsync(ct)
+            ?? throw new NotFoundException("CarVariant", variantId);
+
+        return variant;
+    }
+
     public async Task<CarVariantDetailDto> UpdateVariantPriceAsync(
         Guid variantId, UpdateVariantPriceRequest req, CancellationToken ct = default)
     {
@@ -289,7 +318,8 @@ public sealed class CatalogService(
                 a.CarVariantId == variantId
                 && a.IsActive
                 && a.CarVariant.Status == PublishStatus.Published
-                && a.CarVariant.CarModel.Status == PublishStatus.Published, ct)
+                && a.CarVariant.CarModel.Status == PublishStatus.Published
+                && a.CarVariant.CarModel.Brand.IsActive, ct)
             ?? throw new NotFoundException("Car3DAsset", variantId);
 
         return new Asset3DDetailDto(

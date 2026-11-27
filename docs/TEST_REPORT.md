@@ -10,54 +10,49 @@
 |---|---|---:|---:|---:|---|---|
 | **Phase 0** | 3D GLB Integrity + Smooth Paint Interpolation POC (`vitest` + `tsc` + `vite build`) | 7 | 7 | 0 | **PASSED** | 2026-11-27 18:20 |
 | **Phase 1** | Legacy Monolith Baseline (`AUTO360_DB` — tag `v0.2.0-monolith-checkpoint`) | 14 | 14 | 0 | **PASSED** | 2026-11-27 18:54 |
-| **Phase B** | **Microservices Core Vertical Slice** (`AUTO360.Microservices.Tests` trên `auto360_identity_db` & `auto360_catalog_db` + Live Gateway `:5000` Proxy Smoke + Frontends + Secret Scan) | **20** | **20** | **0** | **PASSED** | **2026-11-27 19:35** |
-| **Phase C** | Configurator Service, Option Compatibility Engine & 3D Showroom UI Tests | — | — | — | Not Started | — |
+| **Phase B** | Core Microservices Vertical Slice (`Gateway` + `Identity` + `Catalog` + Review Fix Pass — tag `v0.3.0-microservices-phaseB`) | 20 | 20 | 0 | **PASSED** | 2026-11-27 19:35 |
+| **Phase C** | **Configurator Service (`auto360_configurator_db`), Option Compatibility Engine, 4-Service Live Gateway Smoke & Luxury 3D Customer Portal (Sau Review Fix Pass)** | **27** | **27** | **0** | **PASSED** | **2026-11-27 20:06** |
 | **Phase D** | Inventory VIN Concurrency, Order/Deposit Saga & Payment Idempotency Tests | — | — | — | Not Started | — |
 | **Phase E** | Appointment, CMS XSS Sanitization, Notification SignalR & Admin Portal Tests | — | — | — | Not Started | — |
 | **Phase F** | AI Advisor Fallback, Full Playwright E2E & RTX 3050 3D FPS Benchmark | — | — | — | Not Started | — |
 
 ---
 
-## 2. Chi tiết Kết quả Phase B (2026-11-27 19:35 +07:00 — Sau Independent Code Review Fix Pass)
+## 2. Chi tiết Kết quả Phase C (2026-11-27 20:06 +07:00 — Sau Independent Code Review Fix Pass)
 
-### 2.1 Backend `.NET 10` Build & xUnit (`AUTO360.Microservices.Tests` — 13/13 PASSED)
+### 2.1 Backend `.NET 10` Build, Migrations & xUnit (`AUTO360.Microservices.Tests` — 17/17 PASSED)
 - **Lệnh thực thi:**
   ```powershell
   dotnet build backend\AUTO360.sln
+  dotnet ef database update --project backend\src\Services\Configurator\AUTO360.Configurator.API --startup-project backend\src\Services\Configurator\AUTO360.Configurator.API --no-build
   dotnet test backend\AUTO360.sln --no-build --verbosity normal
   ```
-- **Kết quả Build:** `Build succeeded. 0 Warning(s), 0 Error(s)` (9 projects: `Contracts`, `Security`, `Observability`, `Web`, `Messaging`, `Gateway`, `Identity.API`, `Catalog.API`, `Microservices.Tests`).
-- **Chi tiết 13 test case (`8.72s`, 0 cảnh báo EF Core, 0 lỗi giả 500 trên Serilog):**
-  1. `ArchitectureIsolationTests.Services_And_Gateway_Have_Zero_Direct_Assembly_References_Between_Each_Other` — **PASS** (MT-13).
-  2. `ArchitectureIsolationTests.All_Five_BuildingBlocks_Contain_No_Concrete_Business_DbContext` — **PASS** (MT-13).
-  3. `ArchitectureIsolationTests.Identity_And_Catalog_Use_Strict_Database_Per_Service_Isolation` — **PASS** (`auto360_identity_db` vs `auto360_catalog_db`, tách biệt khỏi `AUTO360_DB`).
-  4. `IdentityAndGatewayTests.Gateway_Health_And_Info_Expose_SecurityHeaders_And_CorrelationId` — **PASS** (`/health/live`, `/gateway/info`, Correlation ID, Security Headers, Edge Invalid Bearer `401 INVALID_TOKEN`, Gateway `AuthorizationPolicy: default` chặn `/api/v1/roles` không JWT).
-  5. `IdentityAndGatewayTests.Identity_Register_Assigns_Customer_Only_And_Writes_Outbox_Atomically` — **PASS** (`201 Created`, chỉ gán vai trò `Customer`, ghi `identity.user.registered.v1` vào `OutboxMessages` cùng transaction).
-  6. `IdentityAndGatewayTests.Identity_Login_RefreshRotation_Csrf_And_TokenReuseDetection_Work_EndToEnd` — **PASS** (`HttpOnly`/`SameSite=Strict`/`Path=/api/v1/auth` cookie, CSRF `403`, atomic `ExecuteUpdateAsync` rotation, Reuse Detection `401 TOKEN_REUSE_DETECTED` thu hồi cả `TokenFamilyId` + AuditLog).
-  7. `IdentityAndGatewayTests.Identity_Rbac_Enforces_401_403_200_And_Protects_Last_SuperAdmin` — **PASS** (`401`, Customer `403`, SuperAdmin `200` với 8 roles & 37 permissions, chặn vô hiệu hóa Last SuperAdmin `422 LAST_SUPER_ADMIN_PROTECTED`).
-  8. `IdentityAndGatewayTests.Identity_CreateRole_Blocks_SelfPrivilegeEscalation_With_403` — **PASS** (chặn tự nâng quyền trong `CreateRoleAsync` + chặn gỡ quyền cốt lõi của `SuperAdmin` `422 SUPER_ADMIN_CORE_PERMISSIONS_REQUIRED`).
-  9. `CatalogServiceTests.Catalog_Public_Endpoints_Serve_Real_SqlServer_Data_And_3D_Metadata` — **PASS** (`/health/ready`, summary `8/24/30/7`, `/api/v1/brands`, `/api/v1/cars?brand=porsche&sort=price_desc`, `/api/v1/cars/porsche-911-carrera`, `/api/v1/assets3d/variant/{id}` trả `poc-coupe.glb` với 6 material mappings & 5 camera presets).
-  10. `CatalogServiceTests.Catalog_DefenseInDepth_Validates_IdentityJwt_And_Writes_CarPriceChangedV1_Outbox` — **PASS** (`401` không JWT, `403` với Customer JWT do Identity cấp, `200` với SuperAdmin JWT cập nhật giá và ghi nguyên tử `catalog.car.price_changed.v1` vào `Catalog.OutboxMessages`).
-  11. `OutboxAndIdempotencyTests.OutboxDispatch_Handles_BrokerOffline_With_RetryBackoff_And_Publishes_On_Recovery` — **PASS** (MT-04/MT-10: mô phỏng RabbitMQ offline tăng `RetryCount` + backoff, khôi phục phát hành thành công với SQL `UPDLOCK, READPAST`).
-  12. `OutboxAndIdempotencyTests.IdempotentConsumer_Processes_Duplicate_MessageId_Exactly_Once` — **PASS** (MT-05: gửi trùng `MessageId` chỉ xử lý đúng 1 lần).
-  13. `OutboxAndIdempotencyTests.IdempotentConsumer_Handles_Concurrent_Duplicate_Delivery_Without_Throwing` — **PASS** (3 luồng xử lý song song cùng `MessageId`: đúng 1 luồng commit `true`, 2 luồng bắt trùng khóa PK trả `false`, 0 lỗi ném ra DLQ).
+- **Build:** `Build succeeded. 0 Warning(s), 0 Error(s)` across 10 projects (`Contracts`, `Security`, `Observability`, `Web`, `Messaging`, `Gateway`, `Identity.API`, `Catalog.API`, `Configurator.API`, `Microservices.Tests`).
+- **Kết quả 17 test case (`18.75s`, 0 cảnh báo, 0 lỗi):**
+  - *Architecture Isolation (3/3 PASS):* Zero tham chiếu chéo giữa `Gateway`/`Identity`/`Catalog`/`Configurator`, 0 `DbContext` trong cả 5 BuildingBlocks, cô lập tuyệt đối 3 SQL Server DB (`auto360_identity_db`, `auto360_catalog_db`, `auto360_configurator_db` tách khỏi `AUTO360_DB`).
+  - *Identity & Gateway Security (5/5 PASS):* Health/SecurityHeaders/CorrelationId/Edge Invalid JWT `401`/YARP `AuthorizationPolicy`, Register + Outbox `UserRegisteredV1`, Login + HttpOnly/SameSite=Strict Cookie + CSRF `403` + atomic `ExecuteUpdateAsync` Refresh Rotation + Reuse Detection, RBAC `401`/`403`/`200` + Last SuperAdmin `422`, Self-privilege escalation blocked trong `CreateRoleAsync` + khóa quyền cốt lõi `SuperAdmin`.
+  - *Catalog Service (2/2 PASS):* Public endpoints + 3D metadata (`poc-coupe.glb`), Defense-in-Depth JWT (`401`/`403`/`200`) + Outbox `CarPriceChangedV1`.
+  - *Outbox & Idempotent Consumer (3/3 PASS):* Outbox retry backoff khi broker offline + recovery (`UPDLOCK, READPAST`), Idempotent Consumer xử lý đúng 1 lần kể cả 3 luồng giao trùng đồng thời (bắt SQL `2627`/`2601`).
+  - *Configurator Service & Compatibility Engine (4/4 PASS — Mới trong Phase C):*
+    1. `Configurator_Options_CompatibilityEngine_Evaluates_Includes_Requires_Conflicts_And_NetSavings` — xác minh 6 groups / 23 options / 6 rules, 0 trùng lặp conflict `Requires`, auto-resolve nâng mâm 21" & đổi kẹp phanh Vàng PCCB, miễn phí `0 ₫` 2 mục trong `PKG_CARBON_SPORT` và tính đúng **Net `PackageSavings = 27,000,000 ₫`**.
+    2. `OptionCompatibilityEngine_Detects_RuleCycle_And_Never_Grants_Free_Item_Without_Active_Package` — xác minh gói bị gỡ bỏ không để lại mục miễn phí và phát hiện vòng lặp quy tắc (`RuleCycle`) không bao giờ trả `IsValid = true` sai lệch.
+    3. `Configurator_Save_Enforces_Privacy_Ownership_Outbox_And_Gateway_FailClosed_Routes` — xác minh Gateway fail-closed `401` cho `/configurations/my`, `/configurations/future-private-route`, `DELETE`; ẩn `UserId` trên `/share/{code}` ẩn danh; cấu hình riêng tư (`IsPublic=false`) trả `404` cho khách và `200` cho chủ sở hữu; chặn IDOR `403`; Outbox `ConfigurationSavedV1` nguyên tử; chủ sở hữu xóa `204`.
+    4. `Configurator_Handles_Concurrent_CacheMiss_And_OutOfOrder_CarPriceChangedV1` — 3 yêu cầu `POST /evaluate` song song trên variant chưa cache đều trả `200 OK` (0 lỗi trùng PK `2627`), và sự kiện `CarPriceChangedV1` đến muộn có `OccurredAtUtc` cũ hơn bị bỏ qua không gây tụt giá.
 
-### 2.2 Live Socket Proxy Smoke Test (`http://localhost:5000` → `:5011` & `:5012`) — 5/5 PASSED
-- `GET http://localhost:5000/api/v1/cars/summary` → `HTTP 200`, sinh tự động `X-Correlation-ID`, kèm `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`.
-- `GET http://localhost:5000/api/v1/brands` với `Authorization: Bearer invalid.jwt.token` → `HTTP 401` (bị chặn ngay tại Gateway Edge).
-- `GET http://localhost:5000/api/v1/roles` không có JWT → `HTTP 401` (bị chặn bởi YARP `AuthorizationPolicy: default`).
-- `POST http://localhost:5000/api/v1/auth/login` + `GET http://localhost:5000/api/v1/roles` (Bearer SuperAdmin) → `HTTP 200`, `Count = 8`.
-- `GET http://localhost:5000/storage/models/poc-coupe.glb` → `HTTP 200`, `Bytes = 590280`, `Content-Security-Policy: default-src 'none'; sandbox`.
+### 2.2 Live 4-Service Gateway Smoke Test (`:5000` → `:5011` / `:5012` / `:5013`) — 6/6 PASSED
+- `GET http://localhost:5000/api/v1/options/groups` → `Groups = 6, Rules = 6`.
+- `POST http://localhost:5000/api/v1/configurations/evaluate` (`autoResolve = true`) → `Configurator :5013` gọi HTTP thật sang `Catalog :5012` lấy giá gốc và trả `Valid = True`.
+- `GET http://localhost:5000/api/v1/configurations/my` không JWT → `HTTP 401`.
+- `POST /api/v1/auth/login` + `POST /api/v1/configurations` → `201 Created` (`ShareCode`), `GET /share/{code}` → `200 OK`, `DELETE /configurations/{id}` → `204 NoContent`.
 
-### 2.3 SQL Server 2022 Live Verification (`LAPTOP-89PPR49Q`)
-- **`auto360_identity_db`:** `ONLINE`, **15 bảng** (`Users: 9`, `Roles: 8`, `Permissions: 37`, `RolePermissions: 100`, `UserRoles: 9`, `UserShowroomScopes: 3`, `OutboxMessages`, `ProcessedMessages`, `AuditLogs`, `RefreshTokens`, ...).
-- **`auto360_catalog_db`:** `ONLINE`, **18 bảng** (`Brands: 8`, `Segments: 5`, `BodyTypes: 6`, `FuelTypes: 4`, `CarModels: 24`, `CarVariants: 30`, `CarSpecifications: 180`, `CarImages: 24`, `Car3DAssets: 7`, `MaterialMappings: 42`, `MeshMappings: 7`, `CameraPresets: 35`, `EnvironmentPresets: 3`, `OutboxMessages`, `ProcessedMessages`, `CatalogIntegrationAudits`, ...).
-- **Bảo toàn dữ liệu sẵn có:** `AUTO360_DB` và 7 database không liên quan khác (`chomeoDB`, `QuanLyDatPhongHop`, `sport_*`, `sporty_*`) vẫn `ONLINE` nguyên vẹn.
+### 2.3 SQL Server 2022 (`LAPTOP-89PPR49Q`) 3-DB Verification
+- `auto360_identity_db` (`ONLINE`, 15 bảng), `auto360_catalog_db` (`ONLINE`, 18 bảng, `MeshMappings.DefaultVisible = 0` cho `EXT_REAR_WING_CARBON`), `auto360_configurator_db` (`ONLINE`, 10 bảng: `OptionGroups: 6`, `Options: 23`, `OptionRules: 6`, `VariantPriceSnapshots`, `SavedConfigurations`, `SavedConfigurationItems`, `OutboxMessages`, `ProcessedMessages`, `VariantOptionOverrides`, `__EFMigrationsHistory`).
+- `AUTO360_DB` và toàn bộ 7 database không liên quan khác nguyên vẹn `ONLINE`.
 
 ### 2.4 Frontends & Secret Hygiene Scan
-- **Customer Portal (`frontend/customer`):** `npm run test` (`2/2` Vitest PASSED), `npm run build` (`tsc -b && vite build` — 0 lỗi, `300ms`).
-- **Admin Portal (`frontend/admin`):** `npm run build` (`tsc -b && vite build` — 0 lỗi, `1.88s`).
-- **Secret Hygiene Scan:** Quét toàn bộ `.cs`, `.json`, `.ts`, `.tsx`, `.yml` → **`SECRET_HYGIENE_CLEAN`** (0 mật khẩu / connection string / JWT secret hardcode).
+- **Customer Portal (`frontend/customer`):** `npm run test` (**4/4 Vitest PASSED**: `formatters.test.ts` + `paintEngine.test.ts`), `npm run build` (`tsc -b && vite build` — 0 lỗi, `1.92s`, main chunk `52.18 kB gzip`, `ConfiguratorPage` & `ShowroomStage` tách lazy chunk).
+- **Admin Portal (`frontend/admin`):** `npm run build` (`tsc -b && vite build` — 0 lỗi, `1.65s`).
+- **Secret Hygiene Scan:** **`SECRET_HYGIENE_CLEAN`**.
 
 ### 2.5 Hạng mục Chưa chạy được do Hạ tầng Local
-- **Live RabbitMQ AMQP Broker (`:5672`) & Docker Compose Build:** Chưa thực thi vì máy host Windows hiện chưa cài **Docker Desktop** và **RabbitMQ Server**. Code AMQP client (`RabbitMQ.Client 7.3.0`), Publisher Confirms, DLQ binding, Outbox & Idempotent Consumer đều đã biên dịch sạch và kiểm thử trên SQL Server thật.
+- Live RabbitMQ AMQP Broker (`:5672`), Docker Compose Build (chưa cài Docker Desktop / RabbitMQ Server trên máy host), và Ollama local daemon (chưa bật cho Phase F).
