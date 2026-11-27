@@ -4,28 +4,41 @@ Tất cả các thay đổi đáng chú ý của dự án được ghi nhận t�
 
 ---
 
-## [0.2.0-phase1] – 2026-11-27
+## [0.3.0-microservices-phaseB] – 2026-11-27
+
+### Changed (Official Architectural Migration)
+- Chuyển đổi kiến trúc Backend chính thức từ Modular Monolith (Single DB `AUTO360_DB`) sang **Microservices Architecture** với Database-per-Service trên Microsoft SQL Server 2022, YARP API Gateway (`:5000`), RabbitMQ Event-Driven Architecture (`RabbitMQ.Client 7.3.0` Apache-2.0), Transactional Outbox, Idempotent Consumer, OpenTelemetry và Serilog.
+- Bảo toàn toàn bộ Phase 1 Modular Monolith tại Git checkpoint tag `v0.2.0-monolith-checkpoint` (`d47b017`), di dời dự án cũ sang `backend/legacy/` và giữ nguyên database `AUTO360_DB`.
 
 ### Added
-- Xác minh 22 Skills trong `.agents/skills/` và bổ sung **7 Custom Skills chuyên biệt** (`auto360-architecture`, `auto360-threejs`, `auto360-animation`, `auto360-backend`, `auto360-sql-server`, `auto360-security`, `auto360-performance`).
-- Khởi tạo Git repository (`main`) và toàn bộ cấu trúc dự án chuẩn (`backend/`, `frontend/customer/`, `frontend/admin/`, `database/`, `storage/`).
-- Khởi tạo Clean Architecture Backend `.NET 10 LTS` (`AUTO360.sln`: `Domain`, `Application`, `Infrastructure`, `API`, `UnitTests`, `IntegrationTests`) với 48+ thực thể nghiệp vụ + ASP.NET Core Identity.
-- Tạo thực tế cơ sở dữ liệu **`AUTO360_DB`** trên Microsoft SQL Server 2022 (`LAPTOP-89PPR49Q`, Windows Authentication qua `.NET User Secrets`) với **57 bảng**, 2 EF Core Migrations (`InitialCreate`, `Phase1ReviewHardening`), DDL idempotent (`database/scripts/002_FullSchema_Idempotent.sql`) và Modular Seed Data (8 Brands, 24 CarModels, 30 CarVariants, 7 Car3DAssets placeholder hợp lệ, 23 Options, 6 OptionRules, 3 Showrooms, 12 VIN InventoryVehicles, 168 AppointmentSlots, 37 Permissions, 8 Roles, 9 Dev Users, CMS & SystemSettings).
-- Khởi tạo **Customer Portal** (`frontend/customer` — React 19, TS, Vite 8, Tailwind CSS 4 `@theme` Design System tokens, R3F/Three/Drei, GSAP, Motion, Zustand, TanStack Query, Axios, React Router, RHF, Zod) và **Admin Portal** (`frontend/admin` — React 19, TS, Vite 8, Ant Design 6 `viVN`, Recharts) kết nối trực tiếp `/api/v1/system/*` & `/health/db`.
+- Custom Skill **`auto360-microservices`** trong `.agents/skills/auto360-microservices/SKILL.md` và cập nhật toàn bộ 7 Custom Skills còn lại cho đồng nhất kiến trúc Microservices (**30 Skills**).
+- Bộ tài liệu Microservices đầy đủ trong `docs/` (`MICROSERVICES_ARCHITECTURE.md`, `MICROSERVICES_MIGRATION_PLAN.md`, `SERVICE_BOUNDARIES.md`, `SERVICE_CATALOG.md`, `DATABASE_PER_SERVICE.md`, `API_GATEWAY.md`, `SERVICE_COMMUNICATION.md`, `EVENT_CATALOG.md`, `SAGA_WORKFLOW.md`, `SECURITY_ARCHITECTURE.md`, `DOCKER_GUIDE.md`, `OBSERVABILITY.md`, cùng cập nhật `ARCHITECTURE.md`, `ERD.md`, `TEST_PLAN.md`, `DATA_DICTIONARY.md`, `DEPLOYMENT_GUIDE.md`).
+- **5 Technical BuildingBlocks:** `AUTO360.BuildingBlocks.Contracts`, `Security`, `Observability`, `Web`, `Messaging`.
+- **`AUTO360.Gateway` (`:5000`):** YARP Reverse Proxy, JWT edge validation, `AuthorizationPolicy: default`, per-user/IP rate limiting, fail-closed CORS, Correlation ID forwarding, Security Headers + CSP.
+- **`AUTO360.Identity.API` (`:5011` → `auto360_identity_db`):** 15 bảng SQL Server (`database/scripts/identity_001_Initial.sql`), Register/Login/Refresh Rotation + Reuse Detection/Logout/Me, Users/Roles/Permissions/AuditLogs, 37 Permissions, 8 Roles, 9 Dev Users, Outbox `UserRegisteredV1` & `UserPermissionsChangedV1`.
+- **`AUTO360.Catalog.API` (`:5012` → `auto360_catalog_db`):** 18 bảng SQL Server (`database/scripts/catalog_001_Initial.sql`), 8 Brands, 24 CarModels, 30 CarVariants, 180 Specs, 7 Car3DAssets (`poc-coupe.glb`), Defense-in-Depth JWT, Outbox `CarPriceChangedV1`, Idempotent Consumer `UserRegisteredAuditHandler`, static `/storage`.
+- Multi-stage non-root Dockerfiles (`USER $APP_UID`), `.dockerignore`, `docker-compose.yml` (profiles `infra`, `core`, `business`, `extended`) và `.env.example`.
+- Kết nối cả `frontend/customer` và `frontend/admin` qua duy nhất `AUTO360.Gateway` (`:5000`) với cấu hình CSRF `XSRF-TOKEN`/`X-XSRF-TOKEN`.
+- Bộ kiểm thử tự động `AUTO360.Microservices.Tests` (**13/13 PASSED**).
 
-### Fixed (Phase 1 Code Review Hardening)
-- Sửa ánh xạ VIN sang `CarVariant` theo `ModelSlug` tường minh thay vì chỉ mục mảng; chuẩn hóa slug sang ASCII không dấu; thêm 6 phiên bản xe thứ cấp (30 variants); gỡ `IsRequired` khỏi màu sơn đơn; bổ sung `VehicleReservation` và `OrderStatusHistory` đồng bộ cho dữ liệu seed.
-- Bảo toàn `DeleteBehavior.Cascade` cho các bảng con ASP.NET Core Identity, `RolePermissions` và owned collections đồng thời giữ `Restrict` mặc định tránh lỗi multiple cascade paths trên SQL Server.
-- Chuyển truy vấn thống kê từ `SystemStatusController` sang `ISystemStatusService` trong tầng Application (đảm bảo ranh giới Clean Architecture).
-- Nâng cấp Rate Limiter sang cơ chế phân vùng theo User/IP; khóa fallback CORS localhost trong Production; bổ sung Security Response Headers (`nosniff`, `DENY`, `Referrer-Policy`, `Permissions-Policy`), `UseHsts`/`UseHttpsRedirection` ngoài Development, covering `INCLUDE` indexes, `DESC` timestamp indexes và các `CHECK` constraints bổ sung.
+### Fixed (Phase B Independent Code Review Hardening)
+- **Critical (7/7):** Chặn self-privilege escalation trong `CreateRoleAsync`; bật `AuthorizationPolicy: default` + Edge JWT Rejection + đảo `UseAuthentication()` trước `UseRateLimiter()` trên Gateway; thay refresh rotation bằng atomic SQL `ExecuteUpdateAsync` chống concurrency race; bắt SQL `2627`/`2601` trong `IdempotentMessageProcessor` để không đẩy duplicate vào DLQ; chuyển 3 Dockerfile sang non-root `USER $APP_UID` + cài `curl` cho `HEALTHCHECK`; loại bỏ default RabbitMQ `guest`/`guest` với fail-closed validation; sửa thứ tự middleware (`SecurityHeaders`/`Observability`/`CORS` trước `ExceptionHandler`) để bảo toàn headers và log chính xác HTTP 4xx.
+- **Important (9/9):** Validate regex + forward `X-Correlation-ID` ở Gateway; SQL `UPDLOCK, READPAST` + Publisher Confirms + shutdown reconnect listener + W3C `traceparent` cho RabbitMQ; `ChangeTracker.Clear()` trong EF Core retry loops; `sp_getapplock` cho Last SuperAdmin + thu hồi refresh tokens khi deactivate + bảo vệ quyền cốt lõi `SuperAdmin`; lọc `PublishStatus.Published` & gộp bộ lọc giá/biến thể ở Catalog; ẩn nội bộ DB/topology ngoài Development; thêm `UseForwardedHeaders()`, timing-safe CSRF `FixedTimeEquals`, xóa N+1 trong `GetUsersAsync`, và thêm CSP `sandbox` cho `/storage`.
 
 ### Verified
-- Backend: `dotnet build` (`0 warnings, 0 errors`), `AUTO360.UnitTests` (`9/9 PASSED`), `AUTO360.IntegrationTests` trên `AUTO360_DB` (`3/3 PASSED`), `sqlcmd` xác minh 57 bảng & dữ liệu seed.
-- Frontends: `frontend/customer` (`2/2 Vitest PASSED`, `tsc -b && vite build` 0 errors), `frontend/admin` (`tsc -b && vite build` 0 errors), `0 vulnerabilities`, `0 hardcoded secrets`.
+- Backend: `dotnet build` (`0 warnings, 0 errors`), `AUTO360.Microservices.Tests` (`13/13 PASSED`), Live Gateway `:5000` Proxy Smoke (`5/5 PASSED`), `sqlcmd` xác minh `auto360_identity_db` (15 bảng) & `auto360_catalog_db` (18 bảng) và bảo toàn `AUTO360_DB`.
+- Frontends: `frontend/customer` (`2/2 Vitest PASSED`, build 0 lỗi), `frontend/admin` (build 0 lỗi), `SECRET_HYGIENE_CLEAN`.
+
+---
+
+## [0.2.0-monolith-checkpoint] – 2026-11-27
+
+### Added
+- Phase 1 Modular Monolith Foundation (`AUTO360_DB` 57 bảng + Seed Data + Code Review Fix Pass) — lưu trữ nguyên vẹn tại tag `v0.2.0-monolith-checkpoint` (`d47b017`) và thư mục `backend/legacy/`.
 
 ---
 
 ## [0.1.0-phase0] – 2026-11-27
 
 ### Added
-- Hoàn tất khảo sát môi trường phát triển cục bộ, kiểm chứng ma trận tương thích, khởi tạo 17 tài liệu trong `docs/` và kiểm chứng **3D GLB Color Interpolation POC** (`poc/3d-color-poc/`, `storage/models/poc-coupe.glb` — 7/7 Vitest passed, build 0 errors).
+- Khảo sát môi trường phát triển cục bộ, bộ tài liệu thiết kế ban đầu và kiểm chứng **3D GLB Color Interpolation POC** (`poc/3d-color-poc/`, `storage/models/poc-coupe.glb` — `7/7` Vitest passed, build 0 errors).

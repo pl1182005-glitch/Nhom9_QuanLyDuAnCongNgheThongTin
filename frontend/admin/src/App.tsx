@@ -19,7 +19,7 @@ import { Alert, Card, Col, ConfigProvider, Layout, Menu, Row, Space, Spin, Stati
 import viVN from 'antd/locale/vi_VN';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { getBrandsSummary, getSystemOverview } from './services/adminApi';
+import { getBrandsSummary, getCatalogSummary, getGatewayInfo } from './services/adminApi';
 import { auto360AdminTheme } from './theme/auto360AdminTheme';
 
 const { Header, Sider, Content } = Layout;
@@ -48,9 +48,9 @@ const sidebarItems = [
 function AdminFoundationShell() {
   const [collapsed, setCollapsed] = useState(false);
 
-  const overviewQuery = useQuery({
-    queryKey: ['admin', 'overview'],
-    queryFn: getSystemOverview,
+  const summaryQuery = useQuery({
+    queryKey: ['admin', 'catalog-summary'],
+    queryFn: getCatalogSummary,
   });
 
   const brandsQuery = useQuery({
@@ -58,7 +58,12 @@ function AdminFoundationShell() {
     queryFn: getBrandsSummary,
   });
 
-  const m = overviewQuery.data?.metrics;
+  const gatewayQuery = useQuery({
+    queryKey: ['admin', 'gateway-info'],
+    queryFn: getGatewayInfo,
+  });
+
+  const summary = summaryQuery.data;
 
   return (
     <Layout style={{ minHeight: '100vh' }}>
@@ -106,59 +111,75 @@ function AdminFoundationShell() {
             <Title level={5} style={{ margin: 0 }}>
               Trung tâm Quản trị AUTO360
             </Title>
-            <Tag color="red">Phase 1 · Foundation</Tag>
+            <Tag color="red">Phase B · Microservices</Tag>
           </Space>
-          <Tag color={overviewQuery.isSuccess ? 'green' : overviewQuery.isLoading ? 'processing' : 'volcano'}>
-            {overviewQuery.isSuccess
-              ? 'SQL Server AUTO360_DB: Connected'
-              : overviewQuery.isLoading
-                ? 'Đang kết nối SQL Server...'
-                : 'Backend API Offline'}
+          <Tag color={summaryQuery.isSuccess ? 'green' : summaryQuery.isLoading ? 'processing' : 'volcano'}>
+            {summaryQuery.isSuccess
+              ? 'Gateway :5000 · SQL Server Microservices'
+              : summaryQuery.isLoading
+                ? 'Đang kết nối API Gateway...'
+                : 'API Gateway Offline'}
           </Tag>
         </Header>
 
         <Content style={{ padding: 24 }}>
-          {overviewQuery.isError && (
+          {summaryQuery.isError && (
             <Alert
               type="warning"
               showIcon
               style={{ marginBottom: 16 }}
-              message="Chưa kết nối tới Backend API (http://localhost:5080)"
-              description="Khởi chạy ASP.NET Core API để tải KPI thực tế từ SQL Server AUTO360_DB."
+              message="Chưa kết nối tới AUTO360 API Gateway (http://localhost:5000)"
+              description="Khởi chạy AUTO360.Gateway, AUTO360.Identity.API và AUTO360.Catalog.API để tải KPI thực tế từ SQL Server (auto360_catalog_db & auto360_identity_db)."
             />
           )}
 
           <Row gutter={[16, 16]}>
             <Col xs={12} md={6}>
               <Card>
-                <Statistic title="Thương hiệu" value={m?.brands ?? 0} />
+                <Statistic title="Thương hiệu" value={summary?.brands ?? 0} />
               </Card>
             </Col>
             <Col xs={12} md={6}>
               <Card>
-                <Statistic title="Mẫu xe (Published)" value={m?.carModels ?? 0} />
+                <Statistic title="Mẫu xe (Published)" value={summary?.carModels ?? 0} />
               </Card>
             </Col>
             <Col xs={12} md={6}>
               <Card>
-                <Statistic title="Model 3D Active" value={m?.assets3D ?? 0} />
+                <Statistic title="Phiên bản (Variants)" value={summary?.carVariants ?? 0} />
               </Card>
             </Col>
             <Col xs={12} md={6}>
               <Card>
-                <Statistic title="Xe sẵn kho (Available)" value={m?.availableInventory ?? 0} />
+                <Statistic title="Model 3D Active" value={summary?.assets3D ?? 0} />
               </Card>
             </Col>
           </Row>
 
+          {gatewayQuery.data && (
+            <Card
+              size="small"
+              title={`Trạng thái định tuyến: ${gatewayQuery.data.service} (${gatewayQuery.data.proxy})`}
+              style={{ marginTop: 16 }}
+            >
+              <Space wrap>
+                {gatewayQuery.data.routes.map((route) => (
+                  <Tag key={route} color="blue">
+                    {route}
+                  </Tag>
+                ))}
+              </Space>
+            </Card>
+          )}
+
           <Card
-            title="Phân bổ Mẫu xe theo Thương hiệu (Dữ liệu thực từ AUTO360_DB)"
+            title="Phân bổ Mẫu xe theo Thương hiệu (Catalog Service)"
             style={{ marginTop: 20 }}
           >
             {brandsQuery.isLoading ? (
-              <Spin tip="Đang tải dữ liệu thương hiệu từ SQL Server..." />
+              <Spin tip="Đang tải dữ liệu thương hiệu qua API Gateway..." />
             ) : brandsQuery.isError ? (
-              <Text type="danger">Không thể tải phân bổ thương hiệu từ Backend API.</Text>
+              <Text type="danger">Không thể tải phân bổ thương hiệu từ API Gateway.</Text>
             ) : brandsQuery.data && brandsQuery.data.length > 0 ? (
               <div style={{ width: '100%', height: 300 }}>
                 <ResponsiveContainer>
@@ -172,7 +193,7 @@ function AdminFoundationShell() {
                 </ResponsiveContainer>
               </div>
             ) : (
-              <Text type="secondary">Chưa có dữ liệu thương hiệu trong AUTO360_DB.</Text>
+              <Text type="secondary">Chưa có dữ liệu thương hiệu trong auto360_catalog_db.</Text>
             )}
           </Card>
         </Content>

@@ -35,6 +35,7 @@ Thumbs.db
 !.vscode/extensions.json
 .idea/
 .vieforge/
+.agents/mcp_config.json
 
 # SQL Server local backups (never commit large binary dumps)
 *.bak

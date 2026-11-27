@@ -1,0 +1,127 @@
+name: auto360-microservices
+
+services:
+  # ===========================================================================
+  # PROFILE: infra (RabbitMQ, Jaeger OTLP Tracing, optional Redis)
+  # Recommended hybrid mode: run `docker compose --profile infra up -d`
+  # while running .NET services natively with Windows Auth to SQL Server!
+  # ===========================================================================
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: auto360-rabbitmq
+    profiles: ["infra", "core", "business", "extended"]
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-auto360_mq}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:?Set RABBITMQ_PASS in .env}
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.60
+    container_name: auto360-jaeger
+    profiles: ["infra", "core", "business", "extended"]
+    ports:
+      - "16686:16686"
+      - "4317:4317"
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+
+  redis:
+    image: redis:7-alpine
+    container_name: auto360-redis
+    profiles: ["infra"]
+    ports:
+      - "6379:6379"
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}"]
+
+  # ===========================================================================
+  # PROFILE: core (Phase B Vertical Slice — Gateway, Identity, Catalog)
+  # Note: Linux containers connect to Windows Host SQL Server via
+  #       host.docker.internal,1433 using explicit least-privilege SQL Logins
+  #       supplied in .env (NEVER sa, NEVER Windows Auth from Linux container).
+  # ===========================================================================
+  identity-api:
+    build:
+      context: .
+      dockerfile: backend/src/Services/Identity/AUTO360.Identity.API/Dockerfile
+    container_name: auto360-identity-api
+    profiles: ["core", "business", "extended"]
+    ports:
+      - "5011:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+      ConnectionStrings__IdentityDb: ${IDENTITY_DB_CONNECTION:?Set IDENTITY_DB_CONNECTION in .env}
+      Jwt__SecretKey: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in .env}
+      Jwt__Issuer: AUTO360.Identity
+      Jwt__Audience: AUTO360.Platform
+      Seed__DemoPassword: ${DEV_SEED_PASSWORD:-}
+      RabbitMq__Enabled: "true"
+      RabbitMq__HostName: rabbitmq
+      RabbitMq__UserName: ${RABBITMQ_USER:-auto360_mq}
+      RabbitMq__Password: ${RABBITMQ_PASS:?Set RABBITMQ_PASS in .env}
+      OpenTelemetry__OtlpEndpoint: http://jaeger:4317
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  catalog-api:
+    build:
+      context: .
+      dockerfile: backend/src/Services/Catalog/AUTO360.Catalog.API/Dockerfile
+    container_name: auto360-catalog-api
+    profiles: ["core", "business", "extended"]
+    ports:
+      - "5012:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./storage:/app/storage:ro
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+      ConnectionStrings__CatalogDb: ${CATALOG_DB_CONNECTION:?Set CATALOG_DB_CONNECTION in .env}
+      Jwt__SecretKey: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in .env}
+      Jwt__Issuer: AUTO360.Identity
+      Jwt__Audience: AUTO360.Platform
+      RabbitMq__Enabled: "true"
+      RabbitMq__HostName: rabbitmq
+      RabbitMq__UserName: ${RABBITMQ_USER:-auto360_mq}
+      RabbitMq__Password: ${RABBITMQ_PASS:?Set RABBITMQ_PASS in .env}
+      OpenTelemetry__OtlpEndpoint: http://jaeger:4317
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  api-gateway:
+    build:
+      context: .
+      dockerfile: backend/src/ApiGateway/AUTO360.Gateway/Dockerfile
+    container_name: auto360-gateway
+    profiles: ["core", "business", "extended"]
+    ports:
+      - "5000:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+      Jwt__SecretKey: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in .env}
+      Jwt__Issuer: AUTO360.Identity
+      Jwt__Audience: AUTO360.Platform
+      ReverseProxy__Clusters__identity-cluster__Destinations__identity-1__Address: http://identity-api:8080
+      ReverseProxy__Clusters__catalog-cluster__Destinations__catalog-1__Address: http://catalog-api:8080
+      OpenTelemetry__OtlpEndpoint: http://jaeger:4317
+    depends_on:
+      identity-api:
+        condition: service_healthy
+      catalog-api:
+        condition: service_healthy
+
+volumes:
+  rabbitmq_data:

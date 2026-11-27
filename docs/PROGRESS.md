@@ -4,64 +4,64 @@
 
 ---
 
-## Trạng thái Tổng thể: **Hoàn tất Phase 0 & Phase 1 – Foundation (Sẵn sàng chuyển Phase 2 – Identity & RBAC)**
+## Trạng thái Tổng thể: **Hoàn tất Phase A & Phase B – Microservices Core Vertical Slice (Sẵn sàng chuyển Phase C – Configurator Service & 3D Showroom UI)**
 
 ### 1. Đã hoàn thành (Completed)
 
 #### Phase 0 – Planning & Technical Validation
 - Khảo sát môi trường (`.NET 10.0.301 LTS`, `dotnet-ef 10.0.8`, `Node.js v24.14.0`, `SQL Server 2022 Developer`, `RTX 3050 4GB`, `Git 2.54.0`, `Ollama client 0.40.16`).
-- Hoàn thiện 17 tài liệu trong `docs/` + `database/diagrams/erd.mmd`.
-- Xây dựng & kiểm chứng **3D GLB Color Interpolation POC** (`poc/3d-color-poc/`, `storage/models/poc-coupe.glb` — 7/7 Vitest PASS, build 0 lỗi).
+- Xây dựng & kiểm chứng **3D GLB Color Interpolation POC** (`poc/3d-color-poc/`, `storage/models/poc-coupe.glb` — `7/7` Vitest PASS, build 0 lỗi).
 
-#### Skills & Governance
-- Xác minh toàn bộ **22 Skills** trong `.agents/skills/` (kiểm tra frontmatter & tương thích Antigravity; ghi nhận các script POSIX bash của Superpowers được chuyển hóa theo quy trình gốc trên Windows PowerShell + `invoke_subagent`).
-- Tạo bổ sung **7 Custom Skills chuyên biệt** cho AUTO360 trong `.agents/skills/`: `auto360-architecture`, `auto360-threejs`, `auto360-animation`, `auto360-backend`, `auto360-sql-server`, `auto360-security`, `auto360-performance` (**tổng 29 Skills**, không trùng lặp, không chứa mật khẩu/secret).
+#### Phase 1 – Legacy Modular Monolith Baseline (Bảo toàn tại Checkpoint)
+- Đã hoàn tất và lưu checkpoint Git **`v0.2.0-monolith-checkpoint`** (`d47b017`).
+- Bảo toàn toàn bộ mã nguồn cũ trong `backend/legacy/` và database `AUTO360_DB` (57 bảng) trên `LAPTOP-89PPR49Q` để tham chiếu nghiệp vụ mà không xóa bỏ.
 
-#### Phase 1 – Foundation
-- **Git & Cấu trúc thư mục chuẩn:** Khởi tạo `git` nhánh `main`, cấu trúc đầy đủ `backend/`, `frontend/customer/`, `frontend/admin/`, `database/{scripts,seeds,diagrams}/`, `storage/{models,textures,hdri,images}/`, `docs/`.
-- **Backend Clean Architecture (`.NET 10 LTS`):**
-  - `backend/AUTO360.sln` gồm 6 project: `AUTO360.Domain` (pure C#, 48+ entities, `OrderStateMachine`, `RoleNames`, `PermissionCodes`), `AUTO360.Application` (`IApplicationDbContext`, `ISystemStatusService`, FluentValidation), `AUTO360.Infrastructure` (`Auto360DbContext`, Fluent API configs, ASP.NET Core Identity, `DatabaseSeeder`), `AUTO360.API` (Serilog, RFC 7807 `GlobalExceptionHandler`, partitioned Rate Limiter, fail-closed Production CORS, security response headers, `/health`, `/health/db`, `/api/v1/system/*`, Swagger, static `/storage`), `AUTO360.UnitTests`, `AUTO360.IntegrationTests`.
-  - Toàn bộ Connection String (`Server=LAPTOP-89PPR49Q;Database=AUTO360_DB;Trusted_Connection=True;...`), JWT Secret và Dev Demo Seed Password lưu trong **`.NET User Secrets`** (0 secret trong repo).
-- **SQL Server `AUTO360_DB` thực tế trên `LAPTOP-89PPR49Q`:**
-  - Sinh và áp dụng 2 EF Core Migrations (`InitialCreate` + `Phase1ReviewHardening`), xuất DDL idempotent tại `database/scripts/001_InitialCreate.sql` và `database/scripts/002_FullSchema_Idempotent.sql`, kèm script SQL tại `database/seeds/001_VerifySeedSummary.sql` và `002_ReferenceLookupsSeed.sql`.
-  - Đã tạo **57 bảng** thực tế trong `AUTO360_DB` (không tác động các database khác) và nạp Seed Data idempotent: **8 Brands**, **24 CarModels**, **30 CarVariants**, **180 CarSpecifications**, **7 Car3DAssets** (placeholder GLB hợp lệ), **23 Options**, **690 VariantOptions**, **6 OptionRules**, **3 Showrooms**, **12 InventoryVehicles** (VIN chuẩn theo hãng), **168 AppointmentSlots**, **37 Permissions**, **8 Roles**, **100 RolePermissions**, **9 Demo Users (Dev)**, cùng dữ liệu mẫu `Appointments`, `Configurations`, `Orders` (có `OrderStatusHistory`), `Payments (IsSandbox=true)`, `VehicleReservations`, CMS & `SystemSettings`.
-- **Frontends Foundation:**
-  - `frontend/customer`: React 19 + TypeScript + Vite 8 + Tailwind CSS 4 (`@theme` Design System tokens) + R3F/Three/Drei + GSAP + Motion + Zustand + TanStack Query + Axios + React Router + RHF + Zod; giao diện Luxury Obsidian/Carbon kết nối trực tiếp `/api/v1/system/*` (không hardcode dữ liệu xe/thương hiệu).
-  - `frontend/admin`: React 19 + TypeScript + Vite 8 + Ant Design 6 (`viVN` locale, theme AUTO360) + Recharts + TanStack Query + SignalR proxy; Dashboard Foundation kết nối trực tiếp `AUTO360_DB`.
-- **Phase 1 Independent Code Review & Fix Pass:**
-  - Đã chạy review độc lập và xử lý triệt để **5/5 Critical** (khớp VIN theo `ModelSlug`, bảo toàn Cascade cho Identity & owned collections, Rate Limiter phân vùng theo IP/User, khóa localhost CORS trong Production, chuyển truy vấn khỏi `SystemStatusController` sang `ISystemStatusService`) và **7/7 Important** (gỡ `IsRequired` khỏi màu sơn đơn, chuẩn hóa slug ASCII, thêm 6 biến thể thứ cấp, per-record idempotency + `VehicleReservation` + `OrderStatusHistory`, `MediaAsset` soft-delete + `UserNameIndex` filtered, covering `INCLUDE` + `DESC` + `CHECK` constraints, di chuyển `RoleNames`/`PermissionCodes` về Domain, security headers & Serilog cleanup, hoàn thiện Tailwind `@theme` & Admin `viVN`).
+#### Phase A – Microservices Architecture Migration & Documentation
+- Kiểm tra toàn bộ 22 Skills gốc + nâng cấp/bổ sung **8 Custom Skills chuyên biệt** (`auto360-microservices` mới cùng `auto360-architecture`, `auto360-backend`, `auto360-sql-server`, `auto360-security`, `auto360-performance`, `auto360-threejs`, `auto360-animation` — tổng **30 Skills**, đã loại bỏ xung đột Modular Monolith / Single DB).
+- Hoàn thiện trọn bộ tài liệu kiến trúc Microservices trong `docs/`: `MICROSERVICES_ARCHITECTURE.md`, `MICROSERVICES_MIGRATION_PLAN.md`, `SERVICE_BOUNDARIES.md`, `SERVICE_CATALOG.md`, `DATABASE_PER_SERVICE.md`, `API_GATEWAY.md`, `SERVICE_COMMUNICATION.md`, `EVENT_CATALOG.md`, `SAGA_WORKFLOW.md`, `SECURITY_ARCHITECTURE.md`, `DOCKER_GUIDE.md`, `OBSERVABILITY.md`, `ARCHITECTURE.md`, `ERD.md`, `TEST_PLAN.md`, `DATA_DICTIONARY.md`, `DEPLOYMENT_GUIDE.md`.
+- **ADR-001 (License Governance):** Loại bỏ `MassTransit.RabbitMQ 9.3.0` (commercial license) và chọn **`RabbitMQ.Client 7.3.0` (`Apache-2.0 OR MPL-2.0`)** + **`Yarp.ReverseProxy 2.3.0` (`MIT`)** + **`Microsoft.Extensions.Http.Resilience 10.11.1` (`MIT`)** + **`OpenTelemetry 1.21.0` (`Apache-2.0`)**.
+
+#### Phase B – Core Microservices Vertical Slice (Gateway + Identity + Catalog + Frontends)
+- **5 Technical BuildingBlocks (`backend/src/BuildingBlocks/`):**
+  - `AUTO360.BuildingBlocks.Contracts`: Envelope & 22 versioned v1 Integration Events.
+  - `AUTO360.BuildingBlocks.Security`: JWT Bearer validation (kiểm tra >= 32 bytes UTF-8 & chặn `CHANGE_ME`), `[HasPermission]`, `PermissionPolicyProvider`, `PermissionAuthorizationHandler`, `ICurrentUserContext`.
+  - `AUTO360.BuildingBlocks.Observability`: Serilog (multi-host safe `preserveStaticLogger: true`), OpenTelemetry Tracing/Metrics OTLP, `CorrelationIdMiddleware` (regex allowlist + ghi header cho YARP forwarding).
+  - `AUTO360.BuildingBlocks.Web`: RFC 7807 `GlobalExceptionHandler`, `UseAuto360SecurityHeaders` (`OnStarting` + CSP `frame-ancestors 'none'` / `/storage` `sandbox`), resilient HTTP client, `/health/live` & `/health/ready`.
+  - `AUTO360.BuildingBlocks.Messaging`: `OutboxMessage` / `ProcessedMessage`, `OutboxWriter`, `RabbitMqEventBusPublisher` (Publisher Confirms + W3C `traceparent`), `OutboxDispatchService` (SQL Server `UPDLOCK, READPAST` multi-replica safe + per-message save + exponential backoff), `IdempotentMessageProcessor` (bắt trùng khóa `2627`/`2601` không đẩy nhầm vào DLQ), `RabbitMqConsumerBackgroundService` (DLQ + shutdown reconnect listener + fail-closed credentials).
+- **`AUTO360.Gateway` (`:5000`):** YARP Reverse Proxy, JWT validation ở biên + Edge invalid-Bearer rejection (`401`), `AuthorizationPolicy: default` cho mọi route bảo vệ, Rate Limiter phân vùng theo `sub`/IP đặt sau `UseAuthentication()`, Fail-closed Production CORS, `UseForwardedHeaders()`, `/gateway/info` chỉ mở trong Development.
+- **`AUTO360.Identity.API` (`:5011` → `auto360_identity_db`):**
+  - Database độc lập **15 bảng** trên SQL Server 2022 (`database/scripts/identity_001_Initial.sql`).
+  - Seed Data đồng bộ bằng `SemaphoreSlim` + `sp_getapplock`: **37 Permissions**, **8 Roles**, **100 RolePermissions**, **9 Demo Users (Dev)**, **3 UserShowroomScopes**.
+  - Auth & RBAC: Register (gán duy nhất `Customer` + Outbox `UserRegisteredV1`), Login (Lockout 5 lần/15p, JWT 15p, `auto360_rt` HttpOnly/SameSite=Strict + `XSRF-TOKEN`), Refresh Rotation atomic (`ExecuteUpdateAsync` chống concurrency race + Reuse Detection thu hồi cả `TokenFamilyId` + Timing-safe CSRF `FixedTimeEquals`), Users/Roles/Permissions/AuditLogs (chống tự nâng quyền ở cả `CreateRole` lẫn `UpdateRolePermissions`, bảo vệ quyền cốt lõi `SuperAdmin`, khóa `sp_getapplock` chống vô hiệu hóa Last SuperAdmin, loại bỏ N+1).
+- **`AUTO360.Catalog.API` (`:5012` → `auto360_catalog_db`):**
+  - Database độc lập **18 bảng** trên SQL Server 2022 (`database/scripts/catalog_001_Initial.sql`).
+  - Seed Data: **8 Brands**, **5 Segments**, **6 BodyTypes**, **4 FuelTypes**, **24 CarModels**, **30 CarVariants**, **180 CarSpecifications**, **24 CarImages**, **7 Car3DAssets** (`poc-coupe.glb`), **42 MaterialMappings**, **7 MeshMappings**, **35 CameraPresets**, **3 EnvironmentPresets**.
+  - Public API chỉ trả dữ liệu `PublishStatus.Published` & gộp bộ lọc biến thể (`MinPrice`/`MaxPrice`); `PATCH /api/v1/variants/{id}/price` bảo vệ Defense-in-Depth (`[HasPermission("vehicle.update")]`) + ghi Outbox `CarPriceChangedV1` nguyên tử; `UserRegisteredAuditHandler` xử lý idempotent.
+- **Container & Frontends:**
+  - 3 multi-stage Dockerfiles chạy non-root (`USER $APP_UID`) kèm `curl` healthcheck + `.dockerignore` + `docker-compose.yml` (profiles `infra`, `core`, `business`, `extended`) + `.env.example`.
+  - `frontend/customer` & `frontend/admin` kết nối hoàn toàn qua `AUTO360.Gateway` (`:5000`), cấu hình tường minh `XSRF-TOKEN` / `X-XSRF-TOKEN`.
+- **Phase B Independent Code Review & Fix Pass:** Đã chạy subagent review độc lập và khắc phục triệt để **7/7 Critical** và **9/9 Important**.
 
 ### 2. Đang thực hiện (In Progress)
-- Chuẩn bị triển khai **Phase 2 – Identity, JWT Refresh Rotation & Dynamic RBAC**.
+- Chờ xác nhận từ người dùng để chuyển sang **Phase C – Configurator Service (`auto360_configurator_db`) & Interactive 3D Showroom / Car Configurator UI**.
 
 ### 3. Chưa thực hiện (Not Started)
-- Phase 2 – Identity & Authorization (Auth API, JWT + Refresh Token Rotation + Reuse Detection, Dynamic `[HasPermission]` Policy, Showroom Scope, Audit Logging, Auth UI).
-- Phase 3 – Catalog & Customer Experience (Full CRUD APIs, Luxury Homepage + GSAP/Motion, Catalog URL-sync filters, Vehicle Detail, Compare 2–4 cars, Favorites).
-- Phase 4 – Interactive 3D Showroom & 3D Car Configurator (Option Compatibility Engine, Server-side Price Calculator, Full 3D Showroom + Configurator, My Garage, ShareCode).
-- Phase 5 – Administration Portal & CMS.
-- Phase 6 – Business Operations (Inventory VIN concurrency, Test Drive slots, CRM, Quotations, Orders State Machine, Sandbox Deposit + Idempotency, SignalR, Excel/PDF Reports).
-- Phase 7 – Advanced Features (Finance Calculator, Ollama Local AI Car Advisor).
-- Phase 8 – Finalization, Security Review, Full Playwright E2E, 3D FPS Benchmark & Demo Guide.
+- **Phase C:** `AUTO360.Configurator.API` (`:5013`, `auto360_configurator_db`), Option Compatibility Engine, Server-side Pricing, đồng bộ `CarPriceChangedV1`, trang Chủ Luxury + Danh mục + Chi tiết xe + Showroom 3D & Configurator 3D đầy đủ trên Customer Portal.
+- **Phase D:** `AUTO360.Inventory.API` (`:5014`, `auto360_inventory_db`), `AUTO360.Sales.API` (`:5015`, `auto360_sales_db`), `AUTO360.Payment.API` (`:5016`, `auto360_payment_db`), Order & Deposit Saga hoàn chỉnh.
+- **Phase E:** `AUTO360.Appointment.API` (`:5017`), `AUTO360.Cms.API` (`:5018`), `AUTO360.Notification.API` (`:5019`, SignalR), Admin Portal quản trị đầy đủ (Dynamic Permission Sidebar).
+- **Phase F:** `AUTO360.AiAdvisor.API` (`:5020`, Ollama local), tải/đo FPS 3D trên RTX 3050, Full Playwright E2E, tài liệu Demo bảo vệ đồ án.
 
-### 4. Lỗi còn tồn tại & Giới hạn Hiện tại
-- **Lỗi build/test:** Không có (`0 errors`, `0 warnings` trên Backend `.NET 10`; `0 vulnerabilities` & `0 errors` trên cả 2 Frontend).
-- **Ghi chú kỹ thuật:**
-  - `dotnet-ef` global tool trên máy hiện là `10.0.8` trong khi EF Core runtime là `10.0.15` (chạy migration bình thường; có thể cập nhật `dotnet tool update --global dotnet-ef` nếu muốn).
-  - Các tài khoản demo chỉ được seed trong môi trường `Development` với mật khẩu sinh ngẫu nhiên trong `.NET User Secrets` (`Seed:DemoPassword`).
-  - EF Core ghi nhận cảnh báo thông tin (`[WRN]`) ở quan hệ giữa bảng cha soft-delete (`CarModel`/`CarVariant`/`Showroom`) và bảng lịch sử không soft-delete (`Orders`/`Appointments`/`Quotations`) — đây là thiết kế chủ đích để bảo toàn chứng từ lịch sử.
-  - Chưa đo FPS 3D runtime trực tiếp trên trình duyệt RTX 3050 (thuộc phạm vi Phase 4 & Phase 8).
+### 4. Giới hạn Môi trường & Ghi nhận Trung thực
+- **Docker Desktop & RabbitMQ Server chưa được cài đặt trên máy host Windows hiện tại:**
+  - Do đó, chưa thể chạy live AMQP broker transmission qua cổng `5672` hay build Docker image trực tiếp trên máy này.
+  - Toàn bộ cơ chế **Transactional Outbox** (ghi nguyên tử cùng SQL transaction, retry backoff khi broker offline, phục hồi phát hành khi broker online lại) và **Idempotent Consumer** (kể cả concurrent duplicate redelivery) đã được kiểm chứng thực tế trên SQL Server qua `AUTO360.Microservices.Tests`.
+  - Khi máy được cài **Docker Desktop**, chỉ cần tạo `.env` từ `.env.example` và chạy `docker compose --profile infra up -d` (kèm `RabbitMq:Enabled=true` trong User Secrets) để kích hoạt RabbitMQ Management (`:15672`) và Jaeger UI (`:16686`) ngay lập tức.
+- **`AUTO360_DB` và toàn bộ các database khác trên `LAPTOP-89PPR49Q`:** Đã kiểm chứng nguyên vẹn, không bị xóa hoặc sửa đổi.
 
-### 5. Kết quả Kiểm thử (Đã thực thi thực tế)
-- **Phase 0 POC (Vitest):** `7/7` PASSED + `tsc -b && vite build` PASSED.
-- **Phase 1 Backend Unit Tests (`AUTO360.UnitTests`):** `9/9` PASSED.
-- **Phase 1 Backend Integration Tests (`AUTO360.IntegrationTests` trên `AUTO360_DB` thật):** `3/3` PASSED (bao gồm hồi quy VIN-brand, ASCII slug, multi-variant, `VehicleReservation`, `OrderStatusHistory`, security headers và `/health/db`).
-- **Phase 1 Customer Portal (`frontend/customer`):** `2/2` Vitest PASSED + `tsc -b && vite build` PASSED (`260ms`).
-- **Phase 1 Admin Portal (`frontend/admin`):** `tsc -b && vite build` PASSED (`1.19s`).
-- **Secret Scan:** `0` mật khẩu / chuỗi kết nối nhạy cảm trong mã nguồn & cấu hình.
-
-### 6. Công việc Tiếp theo (Phase 2 – Identity & Authorization)
-1. Triển khai JWT Access Token (15p) + Refresh Token Rotation (`HttpOnly` Cookie + `TokenFamilyId` Reuse Detection) + CSRF `X-XSRF-TOKEN`.
-2. Xây dựng Dynamic Permission Authorization (`[HasPermission]`, `IShowroomScopeService`, chống tự nâng quyền, bảo vệ Super Admin cuối cùng) & `AuditLog` middleware/service.
-3. Xây dựng đầy đủ `/api/v1/auth`, `/api/v1/users`, `/api/v1/roles`, `/api/v1/permissions`, `/api/v1/audit-logs`.
-4. Dựng giao diện Đăng nhập/Đăng ký/Hồ sơ ở Customer Portal & Đăng nhập + Dynamic Permission Sidebar ở Admin Portal.
-5. Chạy bộ xUnit Security & RBAC Integration Tests (TC-01..TC-04).
+### 5. Kết quả Kiểm thử (Đã thực thi thực tế sau Review Fix Pass)
+- **Backend `.NET 10` Build:** `Build succeeded. 0 Warning(s), 0 Error(s)` (9 projects).
+- **`AUTO360.Microservices.Tests` (xUnit trên `auto360_identity_db` & `auto360_catalog_db` thật):** **`13/13` PASSED** (`8.72s`).
+- **Live YARP Gateway Proxy Smoke Test (`:5000` → `:5011` & `:5012`):** **PASSED** (Summary, Auto Correlation ID + CSP, Edge Invalid JWT `401`, Gateway `AuthorizationPolicy` `401` & `200` SuperAdmin, Static GLB `590,280 bytes` với CSP `sandbox`).
+- **Customer Portal (`frontend/customer`):** `2/2` Vitest PASSED + `tsc -b && vite build` PASSED (`300ms`).
+- **Admin Portal (`frontend/admin`):** `tsc -b && vite build` PASSED (`1.88s`).
+- **Secret Hygiene Scan:** **`SECRET_HYGIENE_CLEAN`** (0 mật khẩu / secret hardcode).

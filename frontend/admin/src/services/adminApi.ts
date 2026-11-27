@@ -3,22 +3,18 @@ import axios from 'axios';
 export const adminApi = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL ?? '',
   withCredentials: true,
+  withXSRFToken: true,
+  xsrfCookieName: 'XSRF-TOKEN',
+  xsrfHeaderName: 'X-XSRF-TOKEN',
   timeout: 15000,
 });
 
-export interface SystemOverviewDto {
-  product: string;
-  phase: string;
+export interface CatalogSummaryDto {
+  brands: number;
+  carModels: number;
+  carVariants: number;
+  assets3D: number;
   database: string;
-  metrics: {
-    brands: number;
-    carModels: number;
-    carVariants: number;
-    assets3D: number;
-    options: number;
-    showrooms: number;
-    availableInventory: number;
-  };
 }
 
 export interface BrandSummaryDto {
@@ -29,12 +25,24 @@ export interface BrandSummaryDto {
   modelCount: number;
 }
 
-export async function getSystemOverview(): Promise<SystemOverviewDto> {
-  const { data } = await adminApi.get<SystemOverviewDto>('/api/v1/system/overview');
+export interface GatewayInfoDto {
+  service: string;
+  proxy: string;
+  architecture: string;
+  routes: string[];
+}
+
+export async function getCatalogSummary(): Promise<CatalogSummaryDto> {
+  const { data } = await adminApi.get<CatalogSummaryDto>('/api/v1/cars/summary');
   return data;
 }
 
 export async function getBrandsSummary(): Promise<BrandSummaryDto[]> {
-  const { data } = await adminApi.get<BrandSummaryDto[]>('/api/v1/system/brands-preview');
+  const { data } = await adminApi.get<BrandSummaryDto[]>('/api/v1/brands');
+  return data;
+}
+
+export async function getGatewayInfo(): Promise<GatewayInfoDto> {
+  const { data } = await adminApi.get<GatewayInfoDto>('/gateway/info');
   return data;
 }
