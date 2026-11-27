@@ -1,0 +1,21 @@
+@import "tailwindcss";
+
+:root {
+  --color-obsidian: #08090B;
+  --color-carbon: #141518;
+  --color-titanium: #BFC3C9;
+  --color-platinum: #F5F5F5;
+  --color-racing-red: #D71920;
+  --color-metallic-gray: #727780;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: #08090b;
+  color: #f5f5f5;
+  font-family: "Be Vietnam Pro", "Segoe UI", system-ui, -apple-system, sans-serif;
+}

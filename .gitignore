@@ -1,0 +1,42 @@
+# .NET / ASP.NET Core
+bin/
+obj/
+*.user
+*.suo
+*.cache
+TestResults/
+coverage/
+appsettings.Local.json
+secrets.json
+
+# Node / Frontend / Vite
+node_modules/
+dist/
+dist-ssr/
+*.local
+*.tsbuildinfo
+.env
+.env.local
+.env.*.local
+playwright-report/
+test-results/
+storage/uploads/
+
+# Logs & Temp
+logs/
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# IDE & Tool Generated State
+.vs/
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.vieforge/
+
+# SQL Server local backups (never commit large binary dumps)
+*.bak
+*.mdf
+*.ldf

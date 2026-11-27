@@ -1,0 +1,63 @@
+@import "tailwindcss";
+
+@theme {
+  --color-obsidian: #08090B;
+  --color-carbon: #141518;
+  --color-graphite: #1E2025;
+  --color-titanium: #BFC3C9;
+  --color-platinum: #F5F5F5;
+  --color-racing-red: #D71920;
+  --color-metallic-gray: #727780;
+  --color-surface-light: #FFFFFF;
+  --color-ink-dark: #0E1013;
+  --color-success: #16A34A;
+  --color-warning: #D97706;
+  --color-danger: #D71920;
+  --color-info: #2563EB;
+
+  --radius-sharp: 0px;
+  --radius-control: 4px;
+  --radius-card: 6px;
+
+  --font-display: "Space Grotesk", "Be Vietnam Pro", sans-serif;
+  --font-sans: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+  --color-border-dark: rgba(191, 195, 201, 0.14);
+  --color-border-light: rgba(8, 9, 11, 0.12);
+  --motion-fast: 180ms cubic-bezier(0.25, 0.1, 0.25, 1);
+  --motion-moderate: 320ms cubic-bezier(0.16, 1, 0.3, 1);
+  --motion-cinematic: 650ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  margin: 0;
+  background-color: var(--color-obsidian);
+  color: var(--color-platinum);
+  font-family: var(--font-sans);
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
