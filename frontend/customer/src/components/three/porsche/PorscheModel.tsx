@@ -26,6 +26,10 @@ export interface PorscheModelProps {
   paintHex?: string | null;
   /** Surface clearcoat/metallic preset applied when customizing exterior paint */
   paintFinish?: PaintFinishType;
+  /** Optional upper-zone paint hex for verified two-tone models (e.g. Mercedes-Maybach S680) */
+  secondaryPaintHex?: string | null;
+  /** Optional finish for the upper two-tone zone */
+  secondaryPaintFinish?: PaintFinishType | null;
   /** Honors prefers-reduced-motion by snapping paint changes instead of interpolating */
   reducedMotion?: boolean;
   doorsOpen?: boolean;
@@ -47,6 +51,8 @@ interface PreparedSceneProps {
   targetLength: number;
   paintHex: string | null;
   paintFinish: PaintFinishType;
+  secondaryPaintHex: string | null;
+  secondaryPaintFinish: PaintFinishType | null;
   reducedMotion: boolean;
   doorsOpen: boolean;
   onLoaded?: PorscheModelProps['onLoaded'];
@@ -59,17 +65,23 @@ function PreparedPorscheScene({
   targetLength,
   paintHex,
   paintFinish,
+  secondaryPaintHex,
+  secondaryPaintFinish,
   reducedMotion,
   doorsOpen,
   onLoaded,
 }: PreparedSceneProps) {
   const paintHexRef = useRef<string | null>(paintHex);
   const paintFinishRef = useRef<PaintFinishType>(paintFinish);
+  const secondaryPaintHexRef = useRef<string | null>(secondaryPaintHex);
+  const secondaryPaintFinishRef = useRef<PaintFinishType | null>(secondaryPaintFinish);
 
   useEffect(() => {
     paintHexRef.current = paintHex;
     paintFinishRef.current = paintFinish;
-  }, [paintHex, paintFinish]);
+    secondaryPaintHexRef.current = secondaryPaintHex;
+    secondaryPaintFinishRef.current = secondaryPaintFinish;
+  }, [paintHex, paintFinish, secondaryPaintHex, secondaryPaintFinish]);
 
   const prepared = useMemo(() => {
     const clonedScene = sourceScene.clone(true);
@@ -77,6 +89,7 @@ function PreparedPorscheScene({
     const bodyPaintMaterials: {
       material: THREE.MeshPhysicalMaterial;
       factoryColor: THREE.Color;
+      zone: 'primary' | 'secondary';
     }[] = [];
 
     if (materialMappings && materialMappings.length > 0) {
@@ -88,10 +101,12 @@ function PreparedPorscheScene({
       });
       const mapped = cloneAndPrepareMaterials(clonedScene, materialMappings);
       clonedMaterials = mapped.clonedMaterials;
+      const secondarySet = new Set(mapped.bodyPaintZones.secondary);
       for (const mat of mapped.roleMaterials.BODY_PAINT) {
         bodyPaintMaterials.push({
           material: mat,
           factoryColor: mat.color.clone(),
+          zone: secondarySet.has(mat) ? 'secondary' : 'primary',
         });
       }
       for (const mat of mapped.roleMaterials.HEADLIGHT) {
@@ -161,6 +176,7 @@ function PreparedPorscheScene({
             bodyPaintMaterials.push({
               material: cloned,
               factoryColor: cloned.color.clone(),
+              zone: 'primary',
             });
           } else if (isHeadlight) {
             if (cloned.emissive.getHex() === 0x000000) {
@@ -207,13 +223,18 @@ function PreparedPorscheScene({
     prepared.doors?.step(doorsOpen, delta, reducedMotion);
     const targetHex = paintHexRef.current;
     const finish = paintFinishRef.current;
+    const targetSecondaryHex = secondaryPaintHexRef.current;
+    const targetSecondaryFinish = secondaryPaintFinishRef.current;
     const alpha = reducedMotion ? 1 : 1 - Math.exp(-6.5 * Math.min(delta, 0.1));
 
     for (const entry of prepared.bodyPaintMaterials) {
+      const useSecondary = entry.zone === 'secondary' && Boolean(targetSecondaryHex);
+      const zoneHex = useSecondary ? targetSecondaryHex : targetHex;
+      const zoneFinish = useSecondary ? (targetSecondaryFinish ?? finish) : finish;
       const resolved = resolveAutomotivePaintTarget(
         {
-          hexColor: targetHex ?? `#${entry.factoryColor.getHexString()}`,
-          finish,
+          hexColor: zoneHex ?? `#${entry.factoryColor.getHexString()}`,
+          finish: zoneFinish,
         },
         scratchColor,
         scratchSheen,
@@ -288,6 +309,8 @@ function UsdPorscheAsset(props: Omit<PorscheModelProps, 'modelUrl'> & { modelUrl
       targetLength={props.targetLength ?? 4.5}
       paintHex={props.paintHex ?? null}
       paintFinish={props.paintFinish ?? 'Metallic'}
+      secondaryPaintHex={props.secondaryPaintHex ?? null}
+      secondaryPaintFinish={props.secondaryPaintFinish ?? null}
       reducedMotion={props.reducedMotion ?? false}
       doorsOpen={props.doorsOpen ?? false}
       onLoaded={props.onLoaded}
@@ -306,6 +329,8 @@ function GltfPorscheAsset(props: Omit<PorscheModelProps, 'modelUrl'> & { modelUr
       targetLength={props.targetLength ?? 4.5}
       paintHex={props.paintHex ?? null}
       paintFinish={props.paintFinish ?? 'Metallic'}
+      secondaryPaintHex={props.secondaryPaintHex ?? null}
+      secondaryPaintFinish={props.secondaryPaintFinish ?? null}
       reducedMotion={props.reducedMotion ?? false}
       doorsOpen={props.doorsOpen ?? false}
       onLoaded={props.onLoaded}
@@ -319,6 +344,8 @@ export function PorscheModel({
   targetLength = 4.5,
   paintHex = null,
   paintFinish = 'Metallic',
+  secondaryPaintHex = null,
+  secondaryPaintFinish = null,
   reducedMotion = false,
   doorsOpen = false,
   onLoaded,
@@ -331,6 +358,8 @@ export function PorscheModel({
         targetLength={targetLength}
         paintHex={paintHex}
         paintFinish={paintFinish}
+        secondaryPaintHex={secondaryPaintHex}
+        secondaryPaintFinish={secondaryPaintFinish}
         reducedMotion={reducedMotion}
         doorsOpen={doorsOpen}
         onLoaded={onLoaded}
@@ -345,6 +374,8 @@ export function PorscheModel({
       targetLength={targetLength}
       paintHex={paintHex}
       paintFinish={paintFinish}
+      secondaryPaintHex={secondaryPaintHex}
+      secondaryPaintFinish={secondaryPaintFinish}
       reducedMotion={reducedMotion}
       doorsOpen={doorsOpen}
       onLoaded={onLoaded}

@@ -155,5 +155,28 @@ describe('configuratorOptionLogic', () => {
 
     const trimImpact = describeOption3DImpact({ option: TRIM_CARBON, capabilities: porscheCaps, materialMappings: mats, meshMappings: meshes, rules: RULES, hasReal3DAsset: true });
     expect(trimImpact.kind).toBe('business-only');
+
+    // Image-only cars (!hasReal3DAsset) must strictly gate visual paint/caliper/wheel/seat/spoiler options
+    const fallbackMats: Asset3DMaterialMapping[] = [
+      { semanticRole: 'BodyPaint', targetMaterialPattern: 'Mat_BodyPaint', useRegex: false, defaultHexColor: '#D71920' },
+      { semanticRole: 'BrakeCaliper', targetMaterialPattern: 'Mat_BrakeCaliper', useRegex: false, defaultHexColor: '#D71920' },
+      { semanticRole: 'WheelRim', targetMaterialPattern: 'Mat_RimMetal', useRegex: false, defaultHexColor: '#C2C6CD' },
+      { semanticRole: 'SeatLeather', targetMaterialPattern: 'Mat_InteriorLeather', useRegex: false, defaultHexColor: '#232428' },
+    ];
+    const fallbackMeshes: Asset3DMeshMapping[] = [
+      { optionCode: 'EXT_REAR_WING_CARBON', targetMeshPattern: 'Rear_Wing', actionType: 'ToggleVisibility', defaultVisible: false },
+    ];
+    for (const opt of [PAINT_RED, CALIPER_RED, WHEEL_20, SEAT_BORDEAUX, SPOILER]) {
+      const gated = describeOption3DImpact({
+        option: opt,
+        capabilities: null,
+        materialMappings: fallbackMats,
+        meshMappings: fallbackMeshes,
+        rules: RULES,
+        hasReal3DAsset: false,
+      });
+      expect(gated.kind).toBe('asset-limited');
+      expect(gated.badge).toContain('Chưa có mô hình 3D');
+    }
   });
 });

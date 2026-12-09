@@ -10,7 +10,7 @@ import {
   cloneAndPrepareMaterials,
   disposeResources,
   stepAccentColorInterpolation,
-  stepPaintInterpolation,
+  stepVehiclePaintInterpolation,
   stepWheelRimInterpolation,
   type PaintTargetState,
   type SemanticMaterialRole,
@@ -20,6 +20,7 @@ import { createVehicleDoorRig } from './vehicleDoorRig';
 
 export interface Car3DRuntimeCapabilities {
   supportsDoors: boolean;
+  supportsTwoTonePaint?: boolean;
   matchedRoles: SemanticMaterialRole[];
   matchedMeshOptionCodes: string[];
   matchedSwapOptionCodes: string[];
@@ -98,7 +99,7 @@ function CarSceneRig({
         obj.receiveShadow = true;
       }
     });
-    const { roleMaterials, clonedMaterials } = cloneAndPrepareMaterials(
+    const { roleMaterials, bodyPaintZones, clonedMaterials } = cloneAndPrepareMaterials(
       clonedScene,
       stableMaterialMappings,
     );
@@ -133,12 +134,22 @@ function CarSceneRig({
 
     const capabilities: Car3DRuntimeCapabilities = {
       supportsDoors: Boolean(doors),
+      supportsTwoTonePaint:
+        bodyPaintZones.primary.length > 0 && bodyPaintZones.secondary.length > 0,
       matchedRoles,
       matchedMeshOptionCodes: Array.from(matchedMeshSet),
       matchedSwapOptionCodes: Array.from(matchedSwapSet),
     };
 
-    return { clonedScene, roleMaterials, clonedMaterials, doors, transform, capabilities };
+    return {
+      clonedScene,
+      roleMaterials,
+      bodyPaintZones,
+      clonedMaterials,
+      doors,
+      transform,
+      capabilities,
+    };
   }, [sourceScene, asset.glbPath, stableMaterialMappings, stableMeshMappings, normalizeTransform]);
 
   useEffect(() => {
@@ -227,6 +238,16 @@ function CarSceneRig({
         doorsOpen: doorsOpenRef.current,
         capabilities: prepared.capabilities,
         roles,
+        bodyPaintZones: {
+          primaryCount: prepared.bodyPaintZones.primary.length,
+          secondaryCount: prepared.bodyPaintZones.secondary.length,
+          primaryHexes: Array.from(
+            new Set(prepared.bodyPaintZones.primary.map((m) => `#${m.color.getHexString()}`)),
+          ),
+          secondaryHexes: Array.from(
+            new Set(prepared.bodyPaintZones.secondary.map((m) => `#${m.color.getHexString()}`)),
+          ),
+        },
         meshes,
         nonMappedCheck,
       };
@@ -244,11 +265,15 @@ function CarSceneRig({
   }, [prepared.clonedMaterials, prepared.doors]);
 
   useFrame((_, delta) => {
-    const { roleMaterials } = prepared;
+    const { roleMaterials, bodyPaintZones } = prepared;
     prepared.doors?.step(doorsOpen, delta, reducedMotion);
-    for (const mat of roleMaterials.BODY_PAINT) {
-      stepPaintInterpolation(mat, paintTargetRef.current, delta, reducedMotion);
-    }
+    stepVehiclePaintInterpolation(
+      roleMaterials,
+      bodyPaintZones,
+      paintTargetRef.current,
+      delta,
+      reducedMotion,
+    );
     for (const mat of roleMaterials.BRAKE_CALIPER) {
       stepAccentColorInterpolation(mat, caliperRef.current, delta, reducedMotion);
     }

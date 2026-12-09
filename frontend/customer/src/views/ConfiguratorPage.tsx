@@ -16,6 +16,7 @@ import {
   ChevronRight,
   ClipboardCheck,
   Copy,
+  Eye,
   Lightbulb,
   Moon,
   RotateCcw,
@@ -66,6 +67,13 @@ import {
 } from '../utils/formatters';
 import { CheckoutDrawerModal } from '../components/sales/CheckoutDrawerModal';
 import { ConfigurationReviewModal } from '../components/configurator/ConfigurationReviewModal';
+import { PhotoConfiguratorStage } from '../components/configurator/PhotoConfiguratorStage';
+import {
+  MAYBACH_TWO_TONE_LOWER_COLORS,
+  MAYBACH_TWO_TONE_UPPER_COLORS,
+  getVehicleShowroomProfile,
+  sortBackendPaintOptions,
+} from '../lib/vehicleShowroomCatalog';
 import {
   applyOptionSelection,
   describeOption3DImpact,
@@ -169,6 +177,16 @@ export function ConfiguratorPage({
   const [activeCameraCode, setActiveCameraCode] = useState<string>('CINEMATIC');
   const [backdropId, setBackdropId] = useState<StageBackdropId>(DEFAULT_CONFIGURATOR_BACKDROP_ID);
   const [isNightMode, setIsNightMode] = useState<boolean>(true);
+  const [previewPaintId, setPreviewPaintId] = useState<string | null>(null);
+  const [twoToneState, setTwoToneState] = useState<{
+    active: boolean;
+    upperId: string;
+    lowerId: string;
+  }>({
+    active: false,
+    upperId: MAYBACH_TWO_TONE_UPPER_COLORS[0].id,
+    lowerId: MAYBACH_TWO_TONE_LOWER_COLORS[0].id,
+  });
   const [headlightsOn, setHeadlightsOn] = useState<boolean>(true);
   const [autoRotate, setAutoRotate] = useState<boolean>(false);
   const [quality, setQuality] = useState<QualityTier>('Medium');
@@ -234,6 +252,21 @@ export function ConfiguratorPage({
 
   const canLoadCar = !shareCode || sharedConfigQuery.isSuccess;
   const activeSlug = sharedConfigQuery.data?.modelSlug ?? routeSlug ?? 'porsche-911-carrera';
+  const showroomProfile = useMemo(() => getVehicleShowroomProfile(activeSlug), [activeSlug]);
+
+  useEffect(() => {
+    if (shareCode) {
+      setPreviewPaintId(null);
+      setTwoToneState((prev) => ({ ...prev, active: false }));
+      return;
+    }
+    setPreviewPaintId(showroomProfile?.signaturePaints[0]?.id ?? null);
+    setTwoToneState({
+      active: Boolean(showroomProfile?.supportsTwoTonePaint),
+      upperId: MAYBACH_TWO_TONE_UPPER_COLORS[0].id,
+      lowerId: MAYBACH_TWO_TONE_LOWER_COLORS[0].id,
+    });
+  }, [activeSlug, shareCode, showroomProfile]);
 
   const allCarsQuery = useQuery({
     queryKey: ['catalog', 'cars', 'switcher'],
@@ -300,7 +333,8 @@ export function ConfiguratorPage({
     !stageMounted ||
     Boolean(activeVariant?.has3DAsset && asset3DQuery.isPending && !resolvedVariantAsset);
   const stageError = Boolean(activeVariant?.has3DAsset && asset3DQuery.isError);
-  const stageControlsVisible = !stagePending && !stageError && webglSupported && failedStagePath !== activeAsset.glbPath;
+  const stageControlsVisible =
+    hasReal3DAsset && !stagePending && !stageError && webglSupported && failedStagePath !== activeAsset.glbPath;
   const markStageFailed = useCallback(() => setFailedStagePath(activeAsset.glbPath), [activeAsset.glbPath]);
 
   useEffect(() => {
@@ -484,20 +518,100 @@ export function ConfiguratorPage({
     return null;
   }, [effectiveCodeSet, allOptionsByCode]);
 
+  const activePreviewPaint = useMemo(
+    () =>
+      previewPaintId
+        ? showroomProfile?.signaturePaints.find((item) => item.id === previewPaintId) ?? null
+        : null,
+    [previewPaintId, showroomProfile],
+  );
+
+  const supportsTwoTone = Boolean(
+    showroomProfile?.supportsTwoTonePaint || stageCapabilities?.supportsTwoTonePaint,
+  );
+  const activeUpperTwoTone =
+    MAYBACH_TWO_TONE_UPPER_COLORS.find((c) => c.id === twoToneState.upperId) ??
+    MAYBACH_TWO_TONE_UPPER_COLORS[0];
+  const activeLowerTwoTone =
+    MAYBACH_TWO_TONE_LOWER_COLORS.find((c) => c.id === twoToneState.lowerId) ??
+    MAYBACH_TWO_TONE_LOWER_COLORS[0];
+
   const paintTarget: PaintTargetState = useMemo(() => {
+    if (twoToneState.active && supportsTwoTone) {
+      return {
+        hexColor: activeLowerTwoTone.hex,
+        finish: activeLowerTwoTone.finish,
+        secondaryHexColor: activeUpperTwoTone.hex,
+        secondaryFinish: activeUpperTwoTone.finish,
+      };
+    }
+    if (activePreviewPaint) {
+      return {
+        hexColor: activePreviewPaint.hex,
+        finish: activePreviewPaint.finish,
+        secondaryHexColor: activePreviewPaint.secondaryHex ?? null,
+        secondaryFinish: activePreviewPaint.secondaryFinish ?? null,
+      };
+    }
     if (activePaintOption?.hexColor) {
       return {
         hexColor: activePaintOption.hexColor,
         finish: (activePaintOption.paintFinish ?? 'Metallic') as PaintFinishType,
+        secondaryHexColor: null,
+        secondaryFinish: null,
       };
     }
-    return { hexColor: '#D71920', finish: 'Metallic' };
-  }, [activePaintOption]);
+    return { hexColor: '#D71920', finish: 'Metallic', secondaryHexColor: null, secondaryFinish: null };
+  }, [
+    twoToneState.active,
+    supportsTwoTone,
+    activeLowerTwoTone,
+    activeUpperTwoTone,
+    activePreviewPaint,
+    activePaintOption,
+  ]);
+
+  const isPreviewPaintActive = Boolean((twoToneState.active && supportsTwoTone) || activePreviewPaint);
+
+  const displayPaintName = useMemo(() => {
+    if (twoToneState.active && supportsTwoTone) {
+      return `Hai tông · ${activeLowerTwoTone.label} / ${activeUpperTwoTone.label}`;
+    }
+    if (activePreviewPaint) return activePreviewPaint.label;
+    return activePaintOption?.name ?? 'Racing Red Metallic';
+  }, [
+    twoToneState.active,
+    supportsTwoTone,
+    activeLowerTwoTone.label,
+    activeUpperTwoTone.label,
+    activePreviewPaint,
+    activePaintOption?.name,
+  ]);
+
+  const displayPaintFinishLabel = useMemo(() => {
+    const raw =
+      twoToneState.active && supportsTwoTone
+        ? activeLowerTwoTone.finish
+        : activePreviewPaint?.finish ?? activePaintOption?.paintFinish ?? paintTarget.finish;
+    return PAINT_FINISH_LABELS[raw] ?? raw;
+  }, [
+    twoToneState.active,
+    supportsTwoTone,
+    activeLowerTwoTone.finish,
+    activePreviewPaint?.finish,
+    activePaintOption?.paintFinish,
+    paintTarget.finish,
+  ]);
 
   const activePaintFinishLabel = useMemo(() => {
-    const raw = activePaintOption?.paintFinish ?? paintTarget.finish;
+    const raw = activePaintOption?.paintFinish ?? 'Metallic';
     return PAINT_FINISH_LABELS[raw] ?? raw;
-  }, [activePaintOption?.paintFinish, paintTarget.finish]);
+  }, [activePaintOption?.paintFinish]);
+
+  const handleBackdropChange = useCallback((next: StageBackdropId) => {
+    setBackdropId(next);
+    setIsNightMode(next !== 'bright-studio');
+  }, []);
 
   const caliperHex = useMemo(() => {
     for (const code of effectiveCodeSet) {
@@ -537,6 +651,11 @@ export function ConfiguratorPage({
 
   const handleSelectOption = useCallback(
     (opt: OptionItemDto) => {
+      if (opt.subCategory === 'Paint') {
+        setPreviewPaintId(null);
+        setTwoToneState((prev) => ({ ...prev, active: false }));
+      }
+
       const includedFreeCodes = new Set<string>();
       for (const line of evaluatedLineByCode.values()) {
         if (line.isIncludedFree) includedFreeCodes.add(line.code);
@@ -549,6 +668,37 @@ export function ConfiguratorPage({
         optionsQuery.data?.rules ?? [],
         includedFreeCodes,
       );
+
+      if (hasReal3DAsset) {
+        const impact = describeOption3DImpact({
+          option: opt,
+          capabilities: stageCapabilities,
+          materialMappings: activeAsset.materialMappings,
+          meshMappings: activeAsset.meshMappings,
+          rules: optionsQuery.data?.rules ?? [],
+          hasReal3DAsset,
+        });
+        if (
+          ((opt.subCategory === 'BrakeCaliper' && impact.kind === 'live-material') ||
+            (opt.subCategory === 'RimDesign' &&
+              (impact.kind === 'live-rim-color' || impact.kind === 'live-rim-geometry'))) &&
+          cameraPresets.some((p) => p.code === 'WHEELS')
+        ) {
+          setActiveCameraCode('WHEELS');
+        } else if (
+          opt.subCategory === 'SeatColor' &&
+          impact.kind === 'live-material' &&
+          cameraPresets.some((p) => p.code === 'INTERIOR')
+        ) {
+          setActiveCameraCode('INTERIOR');
+        } else if (
+          opt.subCategory === 'Paint' &&
+          (activeCameraCode === 'WHEELS' || activeCameraCode === 'INTERIOR')
+        ) {
+          setActiveCameraCode('CINEMATIC');
+        }
+      }
+
       if (!outcome.changed) return;
 
       autoResolveAbortRef.current?.abort();
@@ -570,7 +720,17 @@ export function ConfiguratorPage({
 
       setSelectedCodes(outcome.nextCodes);
     },
-    [optionsQuery.data?.groups, optionsQuery.data?.rules, evaluatedLineByCode],
+    [
+      optionsQuery.data?.groups,
+      optionsQuery.data?.rules,
+      evaluatedLineByCode,
+      hasReal3DAsset,
+      stageCapabilities,
+      activeAsset.materialMappings,
+      activeAsset.meshMappings,
+      cameraPresets,
+      activeCameraCode,
+    ],
   );
 
   const handleAutoResolve = () => {
@@ -772,7 +932,7 @@ export function ConfiguratorPage({
               {hasReal3DAsset ? (
                 <StageBackdropPicker
                   value={backdropId}
-                  onChange={setBackdropId}
+                  onChange={handleBackdropChange}
                   className="pointer-events-auto"
                 />
               ) : (
@@ -786,7 +946,11 @@ export function ConfiguratorPage({
                 <motion.button
                   type="button"
                   whileTap={TAP_BUTTON}
-                  onClick={() => setIsNightMode((n) => !n)}
+                  onClick={() => {
+                    const nextNight = !isNightMode;
+                    setIsNightMode(nextNight);
+                    setBackdropId(nextNight ? 'track-garage' : 'bright-studio');
+                  }}
                   aria-label="Đổi ánh sáng Studio Ngày / Đêm"
                   title="Đổi ánh sáng Studio Ngày / Đêm"
                   className="inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-[4px] text-titanium transition-colors hover:bg-graphite hover:text-platinum sm:h-8 sm:w-8"
@@ -857,6 +1021,18 @@ export function ConfiguratorPage({
                     </button>
                   )}
                 </div>
+              ) : !hasReal3DAsset ? (
+                <PhotoConfiguratorStage
+                  carName={carQuery.data ? `${carQuery.data.brandName} ${carQuery.data.name}` : 'AUTO360'}
+                  gallery={carQuery.data?.gallery ?? []}
+                  activePhotoOverride={activePreviewPaint?.photoUrl ?? null}
+                  fallbackImageUrl={carImage ?? activeAsset.fallbackImageUrl}
+                  paintLabel={displayPaintName}
+                  paintHex={paintTarget.hexColor}
+                  paintFinishLabel={displayPaintFinishLabel}
+                  isPreviewOnly={isPreviewPaintActive}
+                  reducedMotion={reducedMotion}
+                />
               ) : (
                 <Suspense
                   fallback={
@@ -880,8 +1056,8 @@ export function ConfiguratorPage({
                     resetCounter={resetCounter}
                     reducedMotion={reducedMotion}
                     webglSupported={webglSupported}
-                    activePaintName={activePaintOption?.name}
-                    activePaintFinishLabel={activePaintFinishLabel}
+                    activePaintName={displayPaintName}
+                    activePaintFinishLabel={displayPaintFinishLabel}
                     activeCameraLabel={activeCamera.label}
                     onCapabilitiesChange={setStageCapabilities}
                     onModelError={markStageFailed}
@@ -1111,11 +1287,12 @@ export function ConfiguratorPage({
                 <AnimatePresence mode="popLayout" initial={false} custom={tabDirection}>
                   {activeGroup && (() => {
                     const paintOptions = activeGroup.options.filter((opt) => opt.subCategory === 'Paint');
+                    const orderedPaintOptions = sortBackendPaintOptions(paintOptions, activeSlug);
                     const otherOptions = activeGroup.options.filter((opt) => opt.subCategory !== 'Paint');
                     const paintImpact =
-                      paintOptions[0] != null
+                      orderedPaintOptions[0] != null
                         ? describeOption3DImpact({
-                            option: paintOptions[0],
+                            option: orderedPaintOptions[0],
                             capabilities: stageCapabilities,
                             materialMappings: activeAsset.materialMappings,
                             meshMappings: activeAsset.meshMappings,
@@ -1135,7 +1312,7 @@ export function ConfiguratorPage({
                       >
                         <p className="text-xs text-titanium">{activeGroup.description}</p>
 
-                        {paintOptions.length > 0 && (
+                        {orderedPaintOptions.length > 0 && (
                           <div className="mt-4">
                             {/* Live Active Exterior Paint Readout Strip */}
                             <div className="mb-3 flex items-center justify-between gap-2 rounded-[4px] border border-titanium/14 bg-graphite px-3 py-2">
@@ -1143,43 +1320,250 @@ export function ConfiguratorPage({
                                 <span
                                   aria-hidden="true"
                                   className="h-5 w-5 shrink-0 rounded-[3px] border border-white/40 transition-colors duration-300"
-                                  style={{ backgroundColor: paintTarget.hexColor }}
+                                  style={{
+                                    background: paintTarget.secondaryHexColor
+                                      ? `linear-gradient(135deg, ${paintTarget.hexColor} 50%, ${paintTarget.secondaryHexColor} 50%)`
+                                      : paintTarget.hexColor,
+                                  }}
                                 />
                                 <div className="min-w-0">
                                   <p className="text-[10px] font-medium text-titanium">
-                                    Màu sơn đang chọn ({paintOptions.length} lựa chọn PBR)
+                                    Màu sơn đang hiển thị ({orderedPaintOptions.length} màu chuẩn cấu hình)
                                   </p>
                                   <AnimatePresence mode="popLayout" initial={false}>
                                     <motion.p
-                                      key={activePaintOption?.code ?? 'default-paint'}
+                                      key={displayPaintName}
                                       {...SPEC_SWAP_MOTION}
                                       className="truncate text-xs font-semibold text-platinum"
                                     >
-                                      {activePaintOption?.name ?? 'Racing Red Metallic'} · {activePaintFinishLabel}
+                                      {displayPaintName} · {displayPaintFinishLabel}
                                     </motion.p>
                                   </AnimatePresence>
                                 </div>
                               </div>
-                              {paintImpact && (
+                              {isPreviewPaintActive ? (
                                 <span
-                                  data-testid={`option-3d-badge-${paintOptions[0].code}`}
-                                  className={`shrink-0 rounded-[3px] border px-1.5 py-0.5 font-mono-tabular text-[10px] font-semibold uppercase ${
-                                    paintImpact.kind === 'asset-limited'
-                                      ? CAPABILITY_BADGE_STYLES['asset-limited']
-                                      : 'border-racing-red/40 bg-[#bc0d23]/12 text-racing-red'
-                                  }`}
+                                  data-testid="active-paint-preview-badge"
+                                  className="inline-flex shrink-0 items-center gap-1 rounded-[3px] border border-[#D97706]/50 bg-[#D97706]/14 px-1.5 py-0.5 font-mono-tabular text-[10px] font-semibold text-[#FCD34D] uppercase"
                                 >
-                                  {paintImpact.kind === 'live-material' ? 'PBR Live · 3D' : paintImpact.badge}
+                                  <Eye className="h-3 w-3" aria-hidden="true" />
+                                  Xem thử
                                 </span>
+                              ) : (
+                                paintImpact && (
+                                  <span
+                                    data-testid={`option-3d-badge-${orderedPaintOptions[0].code}`}
+                                    className={`shrink-0 rounded-[3px] border px-1.5 py-0.5 font-mono-tabular text-[10px] font-semibold uppercase ${
+                                      paintImpact.kind === 'asset-limited'
+                                        ? CAPABILITY_BADGE_STYLES['asset-limited']
+                                        : 'border-racing-red/40 bg-[#bc0d23]/12 text-racing-red'
+                                    }`}
+                                  >
+                                    {paintImpact.kind === 'live-material' ? 'PBR Live · 3D' : paintImpact.badge}
+                                  </span>
+                                )
                               )}
                             </div>
+
+                            {showroomProfile && showroomProfile.signaturePaints.length > 0 && (
+                              <div className="mb-4 rounded-[4px] border border-titanium/16 bg-obsidian/70 p-3">
+                                <div className="mb-2 flex items-center justify-between gap-2">
+                                  <p className="text-[11px] font-semibold tracking-[0.06em] text-platinum uppercase">
+                                    Màu đặc trưng mẫu xe
+                                  </p>
+                                  <span className="inline-flex items-center gap-1 rounded-[3px] border border-[#D97706]/45 bg-[#D97706]/12 px-1.5 py-0.5 font-mono-tabular text-[10px] font-semibold text-[#FCD34D] uppercase">
+                                    <Eye className="h-3 w-3" aria-hidden="true" />
+                                    Xem thử
+                                  </span>
+                                </div>
+                                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                  {showroomProfile.signaturePaints.map((preset) => {
+                                    const activePreset =
+                                      activePreviewPaint?.id === preset.id &&
+                                      (!twoToneState.active || Boolean(preset.secondaryHex));
+                                    const finishText =
+                                      PAINT_FINISH_LABELS[preset.finish] ?? preset.finish;
+                                    return (
+                                      <motion.button
+                                        key={preset.id}
+                                        type="button"
+                                        data-testid={`signature-paint-${preset.id}`}
+                                        whileTap={TAP_BUTTON}
+                                        aria-pressed={activePreset}
+                                        onClick={() => {
+                                          setPreviewPaintId(preset.id);
+                                          if (preset.secondaryHex && supportsTwoTone) {
+                                            setTwoToneState({
+                                              active: true,
+                                              upperId: MAYBACH_TWO_TONE_UPPER_COLORS[0].id,
+                                              lowerId: MAYBACH_TWO_TONE_LOWER_COLORS[0].id,
+                                            });
+                                          } else {
+                                            setTwoToneState((prev) => ({ ...prev, active: false }));
+                                          }
+                                          if (
+                                            hasReal3DAsset &&
+                                            (activeCameraCode === 'WHEELS' || activeCameraCode === 'INTERIOR')
+                                          ) {
+                                            setActiveCameraCode('CINEMATIC');
+                                          }
+                                          setOptionFeedback((prev) => ({
+                                            text: `Đang xem thử màu: ${preset.label}`,
+                                            seq: (prev?.seq ?? 0) + 1,
+                                          }));
+                                          if (optionTimerRef.current !== null) {
+                                            window.clearTimeout(optionTimerRef.current);
+                                          }
+                                          optionTimerRef.current = window.setTimeout(() => {
+                                            setOptionFeedback(null);
+                                          }, 2000);
+                                        }}
+                                        className={`flex cursor-pointer items-center gap-2.5 rounded-[4px] border p-2.5 text-left transition-colors ${
+                                          activePreset
+                                            ? 'border-racing-red bg-graphite'
+                                            : 'border-titanium/16 bg-carbon hover:border-titanium/45'
+                                        }`}
+                                      >
+                                        <span
+                                          aria-hidden="true"
+                                          className="h-8 w-8 shrink-0 rounded-[4px] border border-white/35"
+                                          style={{
+                                            background: preset.secondaryHex
+                                              ? `linear-gradient(135deg, ${preset.hex} 50%, ${preset.secondaryHex} 50%)`
+                                              : preset.hex,
+                                          }}
+                                        />
+                                        <div className="min-w-0 flex-1">
+                                          <p className="truncate text-xs font-semibold text-platinum">
+                                            {preset.label}
+                                          </p>
+                                          <div className="mt-0.5 flex items-center gap-1.5">
+                                            <span className="truncate font-mono-tabular text-[10px] text-titanium">
+                                              {finishText}
+                                            </span>
+                                            <span className="shrink-0 font-mono-tabular text-[10px] font-semibold text-[#FCD34D]">
+                                              · Xem thử
+                                            </span>
+                                          </div>
+                                        </div>
+                                      </motion.button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            )}
+
+                            {supportsTwoTone && (
+                              <div
+                                data-testid="maybach-two-tone-controls"
+                                className="mb-4 rounded-[4px] border border-titanium/16 bg-obsidian/70 p-3"
+                              >
+                                <div className="mb-2 flex items-center justify-between gap-2">
+                                  <p className="text-[11px] font-semibold tracking-[0.06em] text-platinum uppercase">
+                                    Phối hai tông Maybach
+                                  </p>
+                                  <span className="inline-flex items-center gap-1 rounded-[3px] border border-[#D97706]/45 bg-[#D97706]/12 px-1.5 py-0.5 font-mono-tabular text-[10px] font-semibold text-[#FCD34D] uppercase">
+                                    <Eye className="h-3 w-3" aria-hidden="true" />
+                                    Xem thử
+                                  </span>
+                                </div>
+                                <div className="space-y-2.5">
+                                  <div>
+                                    <p className="mb-1.5 text-[10px] font-semibold text-titanium">
+                                      Thân trên (mui &amp; nắp ca-pô):{' '}
+                                      <span className="text-platinum">{activeUpperTwoTone.label}</span>
+                                    </p>
+                                    <div className="flex flex-wrap gap-1.5" role="group" aria-label="Chọn màu thân trên Maybach">
+                                      {MAYBACH_TWO_TONE_UPPER_COLORS.map((zoneColor) => {
+                                        const selected =
+                                          twoToneState.active && twoToneState.upperId === zoneColor.id;
+                                        return (
+                                          <button
+                                            key={zoneColor.id}
+                                            type="button"
+                                            data-testid={`maybach-upper-${zoneColor.id}`}
+                                            aria-pressed={selected}
+                                            title={zoneColor.label}
+                                            onClick={() => {
+                                              setPreviewPaintId(null);
+                                              setTwoToneState((prev) => ({
+                                                ...prev,
+                                                active: true,
+                                                upperId: zoneColor.id,
+                                              }));
+                                            }}
+                                            className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[4px] border px-2 text-[10px] font-semibold transition-colors ${
+                                              selected
+                                                ? 'border-racing-red bg-graphite text-platinum'
+                                                : 'border-titanium/20 bg-carbon text-titanium hover:border-titanium/50 hover:text-platinum'
+                                            }`}
+                                          >
+                                            <span
+                                              aria-hidden="true"
+                                              className="h-3.5 w-3.5 shrink-0 rounded-full border border-white/40"
+                                              style={{ backgroundColor: zoneColor.hex }}
+                                            />
+                                            <span className="max-w-[110px] truncate">{zoneColor.label}</span>
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                  <div>
+                                    <p className="mb-1.5 text-[10px] font-semibold text-titanium">
+                                      Thân dưới:{' '}
+                                      <span className="text-platinum">{activeLowerTwoTone.label}</span>
+                                    </p>
+                                    <div className="flex flex-wrap gap-1.5" role="group" aria-label="Chọn màu thân dưới Maybach">
+                                      {MAYBACH_TWO_TONE_LOWER_COLORS.map((zoneColor) => {
+                                        const selected =
+                                          twoToneState.active && twoToneState.lowerId === zoneColor.id;
+                                        return (
+                                          <button
+                                            key={zoneColor.id}
+                                            type="button"
+                                            data-testid={`maybach-lower-${zoneColor.id}`}
+                                            aria-pressed={selected}
+                                            title={zoneColor.label}
+                                            onClick={() => {
+                                              setPreviewPaintId(null);
+                                              setTwoToneState((prev) => ({
+                                                ...prev,
+                                                active: true,
+                                                lowerId: zoneColor.id,
+                                              }));
+                                            }}
+                                            className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[4px] border px-2 text-[10px] font-semibold transition-colors ${
+                                              selected
+                                                ? 'border-racing-red bg-graphite text-platinum'
+                                                : 'border-titanium/20 bg-carbon text-titanium hover:border-titanium/50 hover:text-platinum'
+                                            }`}
+                                          >
+                                            <span
+                                              aria-hidden="true"
+                                              className="h-3.5 w-3.5 shrink-0 rounded-full border border-white/40"
+                                              style={{ backgroundColor: zoneColor.hex }}
+                                            />
+                                            <span className="max-w-[110px] truncate">{zoneColor.label}</span>
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>
+                            )}
+
+                            <p className="mb-2 text-[10px] font-semibold tracking-[0.06em] text-titanium uppercase">
+                              Màu sơn cấu hình · xác thực giá &amp; lưu
+                            </p>
 
                             <div
                               role="radiogroup"
                               aria-label="Chọn màu sơn ngoại thất"
                               className="grid grid-cols-1 gap-2.5 sm:grid-cols-2"
                             >
-                              {paintOptions.map((opt) => {
+                              {orderedPaintOptions.map((opt) => {
                                 const isSelected = effectiveCodeSet.has(opt.code);
                                 const finishLabel =
                                   (opt.paintFinish && PAINT_FINISH_LABELS[opt.paintFinish]) ||
@@ -1708,8 +2092,11 @@ export function ConfiguratorPage({
             groups={groups}
             selectedCodes={selectedCodes}
             activePaintOption={activePaintOption}
-            paintHex={paintTarget.hexColor}
+            paintHex={activePaintOption?.hexColor ?? paintTarget.hexColor}
             activePaintFinishLabel={activePaintFinishLabel}
+            previewPaintLabel={isPreviewPaintActive ? `${displayPaintName} · ${displayPaintFinishLabel}` : null}
+            previewPaintHex={isPreviewPaintActive ? paintTarget.hexColor : null}
+            previewPaintSecondaryHex={isPreviewPaintActive ? (paintTarget.secondaryHexColor ?? null) : null}
             carImage={carImage ?? activeAsset.fallbackImageUrl}
             currentEvaluation={currentEvaluation}
             isEvaluating={isEvaluating}

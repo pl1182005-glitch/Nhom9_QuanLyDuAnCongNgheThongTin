@@ -219,19 +219,21 @@ export function describeOption3DImpact(params: {
   const matchedMeshCodes = new Set<string>();
   const matchedSwapCodes = new Set<string>();
 
-  if (capabilities) {
-    for (const role of capabilities.matchedRoles) roles.add(role);
-    for (const code of capabilities.matchedMeshOptionCodes) matchedMeshCodes.add(code.toUpperCase());
-    for (const code of capabilities.matchedSwapOptionCodes) matchedSwapCodes.add(code.toUpperCase());
-  } else {
-    for (const mm of materialMappings) {
-      const normalized = normalizeSemanticRole(mm.semanticRole);
-      if (normalized) roles.add(normalized);
-    }
-    for (const ms of meshMappings) {
-      matchedMeshCodes.add(ms.optionCode.toUpperCase());
-      if (ms.actionType === 'SwapGroup') {
-        matchedSwapCodes.add(ms.optionCode.toUpperCase());
+  if (hasReal3DAsset) {
+    if (capabilities) {
+      for (const role of capabilities.matchedRoles) roles.add(role);
+      for (const code of capabilities.matchedMeshOptionCodes) matchedMeshCodes.add(code.toUpperCase());
+      for (const code of capabilities.matchedSwapOptionCodes) matchedSwapCodes.add(code.toUpperCase());
+    } else {
+      for (const mm of materialMappings) {
+        const normalized = normalizeSemanticRole(mm.semanticRole);
+        if (normalized) roles.add(normalized);
+      }
+      for (const ms of meshMappings) {
+        matchedMeshCodes.add(ms.optionCode.toUpperCase());
+        if (ms.actionType === 'SwapGroup') {
+          matchedSwapCodes.add(ms.optionCode.toUpperCase());
+        }
       }
     }
   }
@@ -243,7 +245,9 @@ export function describeOption3DImpact(params: {
       }
       return {
         kind: 'asset-limited',
-        badge: 'Mẫu 3D chưa hỗ trợ đổi sơn · vẫn tính giá & lưu',
+        badge: hasReal3DAsset
+          ? 'Mẫu 3D chưa hỗ trợ đổi sơn · vẫn tính giá & lưu'
+          : 'Chưa có mô hình 3D · vẫn tính giá & lưu',
         cleanDescription: option.description,
       };
 
@@ -257,7 +261,9 @@ export function describeOption3DImpact(params: {
       }
       return {
         kind: 'asset-limited',
-        badge: 'Mẫu 3D chưa có cùm phanh rời · vẫn tính giá & lưu',
+        badge: hasReal3DAsset
+          ? 'Mẫu 3D chưa có cùm phanh rời · vẫn tính giá & lưu'
+          : 'Chưa có mô hình 3D · vẫn tính giá & lưu',
         cleanDescription: option.description,
       };
 
@@ -278,7 +284,9 @@ export function describeOption3DImpact(params: {
       }
       return {
         kind: 'asset-limited',
-        badge: 'Mẫu 3D chưa hỗ trợ đổi mâm · vẫn tính giá & lưu',
+        badge: hasReal3DAsset
+          ? 'Mẫu 3D chưa hỗ trợ đổi mâm · vẫn tính giá & lưu'
+          : 'Chưa có mô hình 3D · vẫn tính giá & lưu',
         cleanDescription: option.description,
       };
 
@@ -294,7 +302,7 @@ export function describeOption3DImpact(params: {
         kind: 'asset-limited',
         badge: hasReal3DAsset
           ? 'Nội thất 3D cố định trên mẫu này · vẫn tính giá & lưu'
-          : 'Mẫu 3D chưa hỗ trợ đổi nội thất · vẫn tính giá & lưu',
+          : 'Chưa có mô hình 3D · vẫn tính giá & lưu',
         cleanDescription: option.description,
       };
 
@@ -308,7 +316,9 @@ export function describeOption3DImpact(params: {
       }
       return {
         kind: 'asset-limited',
-        badge: 'Mẫu 3D không có cánh gió rời · vẫn tính giá & lưu',
+        badge: hasReal3DAsset
+          ? 'Mẫu 3D không có cánh gió rời · vẫn tính giá & lưu'
+          : 'Chưa có mô hình 3D · vẫn tính giá & lưu',
         cleanDescription: stripMisleadingSpoiler3DNote(option.description),
       };
 

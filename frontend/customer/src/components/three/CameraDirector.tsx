@@ -29,7 +29,7 @@ export function CameraDirector({
   resetCounter,
 }: CameraDirectorProps) {
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
-  const { camera, size } = useThree();
+  const { camera, gl, size } = useThree();
   const desiredPos = useRef(new THREE.Vector3(...activePreset.position));
   const desiredTarget = useRef(new THREE.Vector3(...activePreset.target));
   const desiredFov = useRef(getResponsiveStudioFov(activePreset, size.width));
@@ -66,6 +66,21 @@ export function CameraDirector({
     isTransitioning.current = true;
   }, [presetKey, activePreset, camera, size.width]);
 
+  // Yield camera control back to the user the instant pointer drag or zoom wheel starts
+  useEffect(() => {
+    const dom = gl.domElement;
+    if (!dom) return;
+    const cancelTransition = () => {
+      isTransitioning.current = false;
+    };
+    dom.addEventListener('pointerdown', cancelTransition, { passive: true });
+    dom.addEventListener('wheel', cancelTransition, { passive: true });
+    return () => {
+      dom.removeEventListener('pointerdown', cancelTransition);
+      dom.removeEventListener('wheel', cancelTransition);
+    };
+  }, [gl]);
+
   // Adjust FOV smoothly on viewport width change without overriding user orbit position/target
   useEffect(() => {
     const nextFov = getResponsiveStudioFov(activePreset, size.width);
@@ -91,7 +106,7 @@ export function CameraDirector({
       return;
     }
 
-    const alpha = 1 - Math.exp(-5.5 * Math.min(delta, 0.1));
+    const alpha = 1 - Math.exp(-6.8 * Math.min(delta, 0.1));
     camera.position.lerp(desiredPos.current, alpha);
     controlsRef.current.target.lerp(desiredTarget.current, alpha);
     if (camera instanceof THREE.PerspectiveCamera && Math.abs(camera.fov - desiredFov.current) > 0.05) {

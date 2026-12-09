@@ -451,8 +451,14 @@ export async function fetchCatalogLookups(): Promise<CatalogLookupsResponse> {
   return data;
 }
 
-export async function fetchCars(params: CarQueryParams = {}): Promise<PagedResponse<CarCardItem>> {
-  const { data } = await apiClient.get<PagedResponse<CarCardItem>>('/api/v1/cars', { params });
+export async function fetchCars(
+  params: CarQueryParams = {},
+  signal?: AbortSignal,
+): Promise<PagedResponse<CarCardItem>> {
+  const { data } = await apiClient.get<PagedResponse<CarCardItem>>('/api/v1/cars', {
+    params,
+    signal,
+  });
   return data;
 }
 

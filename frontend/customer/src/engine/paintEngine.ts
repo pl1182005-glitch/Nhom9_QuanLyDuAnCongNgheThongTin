@@ -10,6 +10,11 @@ export type SemanticMaterialRole =
   | 'HEADLIGHT'
   | 'TAILLIGHT';
 
+export interface BodyPaintZoneMaterials {
+  primary: THREE.MeshPhysicalMaterial[];
+  secondary: THREE.MeshPhysicalMaterial[];
+}
+
 export interface MaterialMappingRule {
   semanticRole: string;
   targetMaterialPattern: string;
@@ -20,6 +25,8 @@ export interface MaterialMappingRule {
 export interface PaintTargetState {
   hexColor: string;
   finish: PaintFinishType;
+  secondaryHexColor?: string | null;
+  secondaryFinish?: PaintFinishType | null;
   metalness?: number | null;
   roughness?: number | null;
   clearcoat?: number | null;
@@ -438,6 +445,24 @@ function prepareMaterialForRole(
 }
 
 const GENERIC_USD_MESH_NAME = /^Object_\d+$/i;
+const MAYBACH_SECONDARY_PAINT_RE = /^M_M_CarPaint(?:Normal)?_Max_M_phong6SG1_0$/i;
+
+function isSecondaryBodyPaintZone(obj: THREE.Mesh, rule: MaterialMappingRule): boolean {
+  if (/secondary|twotone|upper/i.test(rule.semanticRole)) {
+    return true;
+  }
+  if (MAYBACH_SECONDARY_PAINT_RE.test(obj.name)) {
+    return true;
+  }
+  let ancestor: THREE.Object3D | null = obj.parent;
+  for (let depth = 0; depth < 2 && ancestor; depth++) {
+    if (MAYBACH_SECONDARY_PAINT_RE.test(ancestor.name)) {
+      return true;
+    }
+    ancestor = ancestor.parent;
+  }
+  return false;
+}
 
 function matchesMaterialOrMesh(
   mat: THREE.Material,
@@ -467,6 +492,7 @@ export function cloneAndPrepareMaterials(
   mappings: MaterialMappingRule[],
 ): {
   roleMaterials: ResolvedRoleMaterials;
+  bodyPaintZones: BodyPaintZoneMaterials;
   clonedMaterials: THREE.Material[];
 } {
   const roleMaterials: ResolvedRoleMaterials = {
@@ -476,6 +502,10 @@ export function cloneAndPrepareMaterials(
     SEAT_LEATHER: [],
     HEADLIGHT: [],
     TAILLIGHT: [],
+  };
+  const bodyPaintZones: BodyPaintZoneMaterials = {
+    primary: [],
+    secondary: [],
   };
 
   const clonedByKey = new Map<string, THREE.MeshPhysicalMaterial>();
@@ -494,15 +524,28 @@ export function cloneAndPrepareMaterials(
       const role = normalizeSemanticRole(matchedRule.semanticRole);
       if (!role) return mat;
 
-      const cacheKey = `${mat.uuid}::${role}`;
+      const isSecondaryZone = role === 'BODY_PAINT' && isSecondaryBodyPaintZone(obj, matchedRule);
+      const zoneTag = role === 'BODY_PAINT' ? (isSecondaryZone ? '::secondary' : '::primary') : '';
+      const cacheKey = `${mat.uuid}::${role}${zoneTag}`;
       let cloned = clonedByKey.get(cacheKey);
       if (!cloned) {
         cloned = upgradeToPhysicalClone(mat);
-        cloned.userData = { ...cloned.userData, __auto360Role: role };
+        cloned.userData = {
+          ...cloned.userData,
+          __auto360Role: role,
+          ...(role === 'BODY_PAINT' ? { __auto360PaintZone: isSecondaryZone ? 'secondary' : 'primary' } : {}),
+        };
         prepareMaterialForRole(cloned, role, matchedRule.defaultHexColor);
         clonedByKey.set(cacheKey, cloned);
         clonedMaterials.push(cloned);
         roleMaterials[role].push(cloned);
+        if (role === 'BODY_PAINT') {
+          if (isSecondaryZone) {
+            bodyPaintZones.secondary.push(cloned);
+          } else {
+            bodyPaintZones.primary.push(cloned);
+          }
+        }
       }
       return cloned;
     };
@@ -514,7 +557,7 @@ export function cloneAndPrepareMaterials(
     }
   });
 
-  return { roleMaterials, clonedMaterials };
+  return { roleMaterials, bodyPaintZones, clonedMaterials };
 }
 
 const tempTargetColor = new THREE.Color();
@@ -579,6 +622,41 @@ export function stepPaintInterpolation(
     Math.abs(material.iridescence - params.iridescence);
 
   return colorDiff < 0.002 && pbrDiff < 0.002;
+}
+
+export function stepVehiclePaintInterpolation(
+  roleMaterials: ResolvedRoleMaterials,
+  bodyPaintZones: BodyPaintZoneMaterials,
+  target: PaintTargetState,
+  deltaSeconds: number,
+  reducedMotion = false,
+  lambda = 6.5,
+): void {
+  if (target.secondaryHexColor && bodyPaintZones.secondary.length > 0) {
+    const primaryTarget: PaintTargetState = {
+      hexColor: target.hexColor,
+      finish: target.finish,
+      metalness: target.metalness,
+      roughness: target.roughness,
+      clearcoat: target.clearcoat,
+      clearcoatRoughness: target.clearcoatRoughness,
+    };
+    const secondaryTarget: PaintTargetState = {
+      hexColor: target.secondaryHexColor,
+      finish: target.secondaryFinish ?? target.finish,
+    };
+    for (const mat of bodyPaintZones.primary) {
+      stepPaintInterpolation(mat, primaryTarget, deltaSeconds, reducedMotion, lambda);
+    }
+    for (const mat of bodyPaintZones.secondary) {
+      stepPaintInterpolation(mat, secondaryTarget, deltaSeconds, reducedMotion, lambda);
+    }
+    return;
+  }
+
+  for (const mat of roleMaterials.BODY_PAINT) {
+    stepPaintInterpolation(mat, target, deltaSeconds, reducedMotion, lambda);
+  }
 }
 
 export function stepAccentColorInterpolation(

@@ -46,6 +46,9 @@ export interface ConfigurationReviewModalProps {
   activePaintOption: OptionItemDto | null;
   paintHex: string;
   activePaintFinishLabel: string;
+  previewPaintLabel?: string | null;
+  previewPaintHex?: string | null;
+  previewPaintSecondaryHex?: string | null;
   carImage?: string | null;
   currentEvaluation: CompatibilityEvaluationResult | null;
   isEvaluating: boolean;
@@ -78,6 +81,9 @@ export function ConfigurationReviewModal({
   activePaintOption,
   paintHex,
   activePaintFinishLabel,
+  previewPaintLabel,
+  previewPaintHex,
+  previewPaintSecondaryHex,
   carImage,
   currentEvaluation,
   isEvaluating,
@@ -207,20 +213,43 @@ export function ConfigurationReviewModal({
                 <p className="text-sm font-bold text-[#0E1013]">{activeVariant.name}</p>
               </div>
 
-              <div className="flex items-center gap-3 rounded-[5px] border border-[#E2E6EE] bg-[#F8F9FB] p-2.5">
-                <span
-                  aria-hidden="true"
-                  className="h-8 w-8 shrink-0 rounded-[4px] border border-[#CBD2DF] shadow-inner"
-                  style={{ backgroundColor: paintHex }}
-                />
-                <div className="min-w-0">
-                  <p className="text-[10px] font-semibold tracking-[0.08em] text-[#6B7280] uppercase">
-                    Màu sơn ngoại thất đã chọn
-                  </p>
-                  <p className="truncate text-xs font-bold text-[#0E1013]">
-                    {activePaintOption?.name ?? 'Sơn tiêu chuẩn'} · {activePaintFinishLabel}
-                  </p>
+              <div className="space-y-2 rounded-[5px] border border-[#E2E6EE] bg-[#F8F9FB] p-2.5">
+                <div className="flex items-center gap-3">
+                  <span
+                    aria-hidden="true"
+                    className="h-8 w-8 shrink-0 rounded-[4px] border border-[#CBD2DF] shadow-inner"
+                    style={{ backgroundColor: paintHex }}
+                  />
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-semibold tracking-[0.08em] text-[#6B7280] uppercase">
+                      Màu sơn cấu hình sẽ lưu
+                    </p>
+                    <p className="truncate text-xs font-bold text-[#0E1013]">
+                      {activePaintOption?.name ?? 'Sơn tiêu chuẩn'} · {activePaintFinishLabel}
+                    </p>
+                  </div>
                 </div>
+                {previewPaintLabel && (
+                  <div
+                    data-testid="review-preview-paint-note"
+                    className="flex items-center gap-2 rounded-[4px] border border-[#F59E0B]/45 bg-[#FFFBEB] px-2.5 py-1.5 text-[11px] text-[#78350F]"
+                  >
+                    {previewPaintHex && (
+                      <span
+                        aria-hidden="true"
+                        className="h-3.5 w-3.5 shrink-0 rounded-[3px] border border-[#B45309]/40"
+                        style={{
+                          background: previewPaintSecondaryHex
+                            ? `linear-gradient(135deg, ${previewPaintHex} 50%, ${previewPaintSecondaryHex} 50%)`
+                            : previewPaintHex,
+                        }}
+                      />
+                    )}
+                    <span className="min-w-0 leading-snug">
+                      Đang xem thử màu: <strong>{previewPaintLabel}</strong> (Xem thử · không thay đổi giá hay cấu hình lưu)
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
           </div>

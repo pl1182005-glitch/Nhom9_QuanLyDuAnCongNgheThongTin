@@ -1,20 +1,34 @@
 'use client';
 
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type TouchEvent } from 'react';
+import { forwardRef, useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type KeyboardEvent, type TouchEvent } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowUpRight, Box, Calendar, ChevronLeft, ChevronRight, GitCompareArrows, Images, Layers, Maximize, X } from 'lucide-react';
 import { LazyPorsche3DShowcase } from '../components/three/porsche/LazyPorsche3DShowcase';
-import type { StudioSwatch } from '../components/three/porsche/Porsche3DViewer';
+import type {
+  ExternalCameraFocusRequest,
+  ExternalDoorsRequest,
+  ExternalSwatchRequest,
+} from '../components/three/porsche/Porsche3DViewer';
 import { resolveShowroomHotspots } from '../components/three/porsche/showroomHotspots';
 import { DEFAULT_DETAIL_BACKDROP_ID, type StageBackdropId } from '../components/three/stageBackdrop';
 import { ErrorPanel, VehicleStudioVisual } from '../components/ui/ShowroomPrimitives';
+import { consumeCarDetailHandoff, matchesHandoffImage } from '../lib/detailHandoff';
+import {
+  getVehicleDetailHighlights,
+  getVehicleShowroomProfile,
+  type VehicleDetailHighlight,
+} from '../lib/vehicleShowroomCatalog';
 import { fetchAsset3DByVariant, fetchCarBySlug, type CarGalleryItem } from '../services/apiClient';
 import { useCompareStore } from '../stores/compareStore';
 import { formatPriceOrContact, formatVnd, hasConfirmedPricing } from '../utils/formatters';
 import styles from './VehiclePages.module.css';
 import motionStyles from './CarDetailMotion.module.css';
+
+interface CarImageGalleryHandle {
+  selectByUrl: (url: string) => void;
+}
 
 const LIGHTBOX_EXIT_MS = 220;
 const GALLERY_COMMIT_FALLBACK_MS = 380;
@@ -56,184 +70,80 @@ function preloadAndDecodeImage(url: string): Promise<void> {
   });
 }
 
-const BMW_M4_STUDIO_SWATCHES: readonly StudioSwatch[] = [
-  { id: 'portimao-blue', label: 'Portimao Blue', hex: '#15428B', previewHex: '#15428B', finish: 'Metallic' },
-  { id: 'brooklyn-grey', label: 'Brooklyn Grey nguyên bản', hex: null, previewHex: '#9DA4AE', finish: 'Metallic' },
-  { id: 'toronto-red', label: 'Đỏ Đua Ánh Kim', hex: '#D71920', previewHex: '#D71920', finish: 'Metallic' },
-  { id: 'frozen-carbon', label: 'Xám Carbon Nhám Satin', hex: '#2D3138', previewHex: '#2D3138', finish: 'Matte' },
-  { id: 'alpine-pearl', label: 'Trắng Ngọc Trai', hex: '#ECEEF1', previewHex: '#ECEEF1', finish: 'Pearl' },
-];
+function runFlipRectAnimation(
+  el: HTMLElement | null,
+  fromRect: Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>,
+  durationMs: number,
+  reverse = false,
+): Animation | null {
+  if (!el || typeof el.animate !== 'function') return null;
+  const toRect = el.getBoundingClientRect();
+  if (fromRect.width < 12 || fromRect.height < 12 || toRect.width < 12 || toRect.height < 12) {
+    return null;
+  }
+  const fromCx = fromRect.left + fromRect.width / 2;
+  const fromCy = fromRect.top + fromRect.height / 2;
+  const toCx = toRect.left + toRect.width / 2;
+  const toCy = toRect.top + toRect.height / 2;
+  const dx = fromCx - toCx;
+  const dy = fromCy - toCy;
+  const sx = Math.max(0.18, Math.min(4.5, fromRect.width / toRect.width));
+  const sy = Math.max(0.18, Math.min(4.5, fromRect.height / toRect.height));
+  const fromFrame: Keyframe = {
+    transform: `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`,
+    opacity: reverse ? 0.85 : 0.92,
+  };
+  const restFrame: Keyframe = {
+    transform: 'translate3d(0px, 0px, 0) scale(1, 1)',
+    opacity: 1,
+  };
+  return el.animate(reverse ? [restFrame, fromFrame] : [fromFrame, restFrame], {
+    duration: durationMs,
+    easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+    fill: reverse ? 'forwards' : 'none',
+  });
+}
 
-const MAYBACH_S680_STUDIO_SWATCHES: readonly StudioSwatch[] = [
-  { id: 'maybach-two-tone', label: 'Two-Tone Maybach nguyên bản', hex: null, previewHex: '#6B2A1A', finish: 'Metallic' },
-  { id: 'rubellite-red', label: 'Đỏ Rubellite Ánh Kim', hex: '#8E1322', previewHex: '#8E1322', finish: 'Metallic' },
-  { id: 'obsidian-black', label: 'Đen Obsidian Ánh Kim', hex: '#181A1F', previewHex: '#181A1F', finish: 'Metallic' },
-  { id: 'hightech-silver', label: 'Bạc High-Tech', hex: '#B4BCC6', previewHex: '#B4BCC6', finish: 'Metallic' },
-  { id: 'diamond-pearl', label: 'Trắng Ngọc Trai', hex: '#ECEEF1', previewHex: '#ECEEF1', finish: 'Pearl' },
-];
-
-const AUDI_RS_ETRON_GT_STUDIO_SWATCHES: readonly StudioSwatch[] = [
-  { id: 'ascari-blue', label: 'Xanh Ascari nguyên bản', hex: null, previewHex: '#122C60', finish: 'Metallic' },
-  { id: 'tango-red', label: 'Đỏ Tango Ánh Kim', hex: '#C4161C', previewHex: '#C4161C', finish: 'Metallic' },
-  { id: 'kemora-grey', label: 'Xám Kemora Ánh Kim', hex: '#7A8491', previewHex: '#7A8491', finish: 'Metallic' },
-  { id: 'mythos-black', label: 'Đen Mythos Ánh Kim', hex: '#191C22', previewHex: '#191C22', finish: 'Metallic' },
-  { id: 'suzuka-pearl', label: 'Trắng Ngọc Trai Suzuka', hex: '#ECEEF1', previewHex: '#ECEEF1', finish: 'Pearl' },
-];
-
-const FERRARI_296_GTB_STUDIO_SWATCHES: readonly StudioSwatch[] = [
-  { id: 'rosso-corsa', label: 'Rosso Corsa nguyên bản', hex: null, previewHex: '#CE0000', finish: 'Metallic' },
-  { id: 'rosso-imola', label: 'Đỏ Rosso Imola', hex: '#8E1019', previewHex: '#8E1019', finish: 'Metallic' },
-  { id: 'giallo-modena', label: 'Vàng Giallo Modena', hex: '#F2C200', previewHex: '#F2C200', finish: 'Glossy' },
-  { id: 'grigio-scuro', label: 'Xám Grigio Scuro', hex: '#4E535B', previewHex: '#4E535B', finish: 'Metallic' },
-  { id: 'bianco-cervino', label: 'Trắng Bianco Cervino', hex: '#ECEEF1', previewHex: '#ECEEF1', finish: 'Pearl' },
-];
-
-const FERRARI_12CILINDRI_SPIDER_STUDIO_SWATCHES: readonly StudioSwatch[] = [
-  { id: 'grigio-factory', label: 'Grigio nguyên bản', hex: null, previewHex: '#464F5F', finish: 'Metallic' },
-  { id: 'verde-toscana', label: 'Xanh Verde Toscana', hex: '#4B5B4E', previewHex: '#4B5B4E', finish: 'Metallic' },
-  { id: 'rosso-imola', label: 'Đỏ Rosso Imola', hex: '#A80F19', previewHex: '#A80F19', finish: 'Metallic' },
-  { id: 'giallo-montecarlo', label: 'Vàng Giallo Montecarlo', hex: '#EAB800', previewHex: '#EAB800', finish: 'Metallic' },
-  { id: 'bianco-artico', label: 'Trắng Bianco Artico', hex: '#ECEEF1', previewHex: '#ECEEF1', finish: 'Pearl' },
-];
-
-const FERRARI_PUROSANGUE_STUDIO_SWATCHES: readonly StudioSwatch[] = [
-  { id: 'rosso-factory', label: 'Đỏ Rosso nguyên bản', hex: null, previewHex: '#B90000', finish: 'Metallic' },
-  { id: 'grigio-titanio', label: 'Xám Grigio Titanio', hex: '#7E8C99', previewHex: '#7E8C99', finish: 'Metallic' },
-  { id: 'nero-purosangue', label: 'Đen Nero Purosangue', hex: '#1B1D22', previewHex: '#1B1D22', finish: 'Metallic' },
-  { id: 'blu-corsa', label: 'Xanh Blu Corsa', hex: '#16458C', previewHex: '#16458C', finish: 'Metallic' },
-  { id: 'bianco-cervino', label: 'Trắng Bianco Cervino', hex: '#ECEEF1', previewHex: '#ECEEF1', finish: 'Pearl' },
-];
-
-const LAMBORGHINI_REVUELTO_STUDIO_SWATCHES: readonly StudioSwatch[] = [
-  { id: 'grigio-factory', label: 'Xám Grigio nguyên bản', hex: null, previewHex: '#BEBEBE', finish: 'Metallic' },
-  { id: 'arancio-apodis', label: 'Cam Arancio Apodis', hex: '#E8561A', previewHex: '#E8561A', finish: 'Metallic' },
-  { id: 'verde-selvans', label: 'Xanh Verde Selvans', hex: '#4B6342', previewHex: '#4B6342', finish: 'Metallic' },
-  { id: 'giallo-inti', label: 'Vàng Giallo Inti', hex: '#E8B500', previewHex: '#E8B500', finish: 'Pearl' },
-  { id: 'nero-nemesis', label: 'Đen Nero Nemesis', hex: '#1B1E24', previewHex: '#1B1E24', finish: 'Matte' },
-];
-
-const LAMBORGHINI_TEMERARIO_STUDIO_SWATCHES: readonly StudioSwatch[] = [
-  { id: 'verde-factory', label: 'Xanh Verde Mantis nguyên bản', hex: null, previewHex: '#2FF100', finish: 'Metallic' },
-  { id: 'blu-marinus', label: 'Xanh Blu Marinus', hex: '#007FA3', previewHex: '#007FA3', finish: 'Metallic' },
-  { id: 'giallo-inti', label: 'Vàng Giallo Inti', hex: '#F2C200', previewHex: '#F2C200', finish: 'Pearl' },
-  { id: 'verde-mercurius', label: 'Xanh Verde Mercurius', hex: '#7C9A2E', previewHex: '#7C9A2E', finish: 'Metallic' },
-  { id: 'bianco-monocerus', label: 'Trắng Bianco Monocerus', hex: '#ECEEF1', previewHex: '#ECEEF1', finish: 'Pearl' },
-];
-
-const LAMBORGHINI_URUS_SE_STUDIO_SWATCHES: readonly StudioSwatch[] = [
-  { id: 'arancio-egon-factory', label: 'Cam Arancio Egon nguyên bản', hex: null, previewHex: '#FF6600', finish: 'Metallic' },
-  { id: 'giallo-auge', label: 'Vàng Giallo Auge', hex: '#F2B705', previewHex: '#F2B705', finish: 'Pearl' },
-  { id: 'blu-eleos', label: 'Xanh Blu Eleos', hex: '#184A8C', previewHex: '#184A8C', finish: 'Metallic' },
-  { id: 'nero-noctis', label: 'Đen Nero Noctis', hex: '#16181D', previewHex: '#16181D', finish: 'Glossy' },
-  { id: 'bianco-sapphirus', label: 'Trắng Bianco Sapphirus', hex: '#ECEEF1', previewHex: '#ECEEF1', finish: 'Pearl' },
-];
-
-const TOYOTA_CAMRY_STUDIO_SWATCHES: readonly StudioSwatch[] = [
-  { id: 'heavy-metal-factory', label: 'Bạc Heavy Metal nguyên bản', hex: null, previewHex: '#949EA2', finish: 'Metallic' },
-  { id: 'supersonic-red', label: 'Đỏ Supersonic', hex: '#B31622', previewHex: '#B31622', finish: 'Metallic' },
-  { id: 'underground-grey', label: 'Xám Underground', hex: '#4C5258', previewHex: '#4C5258', finish: 'Metallic' },
-  { id: 'ocean-gem', label: 'Xanh Ocean Gem', hex: '#1E6F78', previewHex: '#1E6F78', finish: 'Pearl' },
-  { id: 'wind-chill-pearl', label: 'Trắng Ngọc Trai', hex: '#ECEEF1', previewHex: '#ECEEF1', finish: 'Pearl' },
-];
-
-const TOYOTA_GR_SUPRA_STUDIO_SWATCHES: readonly StudioSwatch[] = [
-  { id: 'renaissance-red-factory', label: 'Đỏ Renaissance nguyên bản', hex: null, previewHex: '#C31F1F', finish: 'Metallic' },
-  { id: 'absolute-zero', label: 'Trắng Absolute Zero', hex: '#ECEEF1', previewHex: '#ECEEF1', finish: 'Pearl' },
-  { id: 'nocturnal-black', label: 'Đen Nocturnal', hex: '#17191E', previewHex: '#17191E', finish: 'Glossy' },
-  { id: 'nitro-yellow', label: 'Vàng Nitro', hex: '#E5B80B', previewHex: '#E5B80B', finish: 'Pearl' },
-  { id: 'phantom-matte-grey', label: 'Xám Phantom Nhám', hex: '#484D54', previewHex: '#484D54', finish: 'Matte' },
-];
-
-const TOYOTA_LAND_CRUISER_300_STUDIO_SWATCHES: readonly StudioSwatch[] = [
-  { id: 'precious-white-factory', label: 'Trắng Ngọc Trai nguyên bản', hex: null, previewHex: '#F1EFE8', finish: 'Pearl' },
-  { id: 'attitude-black', label: 'Đen Attitude Black', hex: '#16181D', previewHex: '#16181D', finish: 'Metallic' },
-  { id: 'avant-garde-bronze', label: 'Đồng Avant-Garde Bronze', hex: '#6E6356', previewHex: '#6E6356', finish: 'Metallic' },
-  { id: 'dark-blue-mica', label: 'Xanh Đen Dark Blue Mica', hex: '#182F4E', previewHex: '#182F4E', finish: 'Metallic' },
-  { id: 'silver-metallic', label: 'Bạc Silver Metallic', hex: '#A8B0B8', previewHex: '#A8B0B8', finish: 'Metallic' },
-];
-
-const PORSCHE_TAYCAN_STUDIO_SWATCHES: readonly StudioSwatch[] = [
-  { id: 'purple-sky-factory', label: 'Tím Purple Sky nguyên bản', hex: null, previewHex: '#36005B', finish: 'Metallic' },
-  { id: 'frozen-blue', label: 'Xanh Băng Frozen Blue', hex: '#A7BDC7', previewHex: '#A7BDC7', finish: 'Metallic' },
-  { id: 'carmine-red', label: 'Đỏ Carmine', hex: '#9E1B24', previewHex: '#9E1B24', finish: 'Glossy' },
-  { id: 'carrara-white', label: 'Trắng Carrara', hex: '#ECEEF1', previewHex: '#ECEEF1', finish: 'Pearl' },
-  { id: 'jet-black', label: 'Đen Jet Black', hex: '#16181D', previewHex: '#16181D', finish: 'Metallic' },
-];
-
-const AUDI_RS7_STUDIO_SWATCHES: readonly StudioSwatch[] = [
-  { id: 'tango-red-factory', label: 'Đỏ Tango nguyên bản', hex: null, previewHex: '#C10000', finish: 'Metallic' },
-  { id: 'ascari-blue-matte', label: 'Xanh Ascari Nhám', hex: '#1B3E78', previewHex: '#1B3E78', finish: 'Matte' },
-  { id: 'nardo-grey', label: 'Xám Nardo', hex: '#6C727A', previewHex: '#6C727A', finish: 'Glossy' },
-  { id: 'dew-silver-matte', label: 'Bạc Dew Nhám', hex: '#A8AEB4', previewHex: '#A8AEB4', finish: 'Matte' },
-  { id: 'mythos-black', label: 'Đen Mythos', hex: '#16181D', previewHex: '#16181D', finish: 'Metallic' },
-];
-
-const BMW_M5_G90_STUDIO_SWATCHES: readonly StudioSwatch[] = [
-  { id: 'isle-of-man-green-factory', label: 'Xanh Isle of Man Green nguyên bản', hex: null, previewHex: '#00704F', finish: 'Metallic' },
-  { id: 'frozen-deep-grey', label: 'Xám Frozen Deep Grey Nhám', hex: '#363A40', previewHex: '#363A40', finish: 'Matte' },
-  { id: 'speed-yellow', label: 'Vàng Individual Speed Yellow', hex: '#E6B800', previewHex: '#E6B800', finish: 'Glossy' },
-  { id: 'marina-bay-blue', label: 'Xanh Marina Bay Blue', hex: '#10448A', previewHex: '#10448A', finish: 'Metallic' },
-  { id: 'black-sapphire', label: 'Đen Black Sapphire', hex: '#16191F', previewHex: '#16191F', finish: 'Metallic' },
-];
-
-const BMW_M2_STUDIO_SWATCHES: readonly StudioSwatch[] = [
-  { id: 'zandvoort-blue-factory', label: 'Xanh Zandvoort Blue nguyên bản', hex: '#74B5E6', previewHex: '#74B5E6', finish: 'Glossy' },
-  { id: 'java-green', label: 'Xanh Individual Java Green', hex: '#4E8C22', previewHex: '#4E8C22', finish: 'Metallic' },
-  { id: 'toronto-red', label: 'Đỏ Toronto Red Ánh Kim', hex: '#C8191E', previewHex: '#C8191E', finish: 'Metallic' },
-  { id: 'brooklyn-grey', label: 'Xám Brooklyn Grey', hex: '#8C959E', previewHex: '#8C959E', finish: 'Metallic' },
-  { id: 'black-sapphire', label: 'Đen Black Sapphire', hex: '#171A20', previewHex: '#171A20', finish: 'Metallic' },
-];
-
-const MERCEDES_AMG_G63_STUDIO_SWATCHES: readonly StudioSwatch[] = [
-  { id: 'hyper-blue-factory', label: 'Xanh Hyper Blue nguyên bản', hex: null, previewHex: '#0095E4', finish: 'Metallic' },
-  { id: 'olive-magno', label: 'Xanh Olive Nhám MANUFAKTUR', hex: '#4F5448', previewHex: '#4F5448', finish: 'Matte' },
-  { id: 'obsidian-black', label: 'Đen Obsidian Ánh Kim', hex: '#15171C', previewHex: '#15171C', finish: 'Metallic' },
-  { id: 'selenite-grey-magno', label: 'Xám Selenite Nhám', hex: '#5C636B', previewHex: '#5C636B', finish: 'Matte' },
-  { id: 'opalite-white', label: 'Trắng Opalite Ngọc Trai', hex: '#ECEEF1', previewHex: '#ECEEF1', finish: 'Pearl' },
-];
-
-const MERCEDES_AMG_SL63_STUDIO_SWATCHES: readonly StudioSwatch[] = [
-  { id: 'selenite-grey-factory', label: 'Xám Selenite nguyên bản', hex: null, previewHex: '#7D7D7D', finish: 'Metallic' },
-  { id: 'hyper-blue-metallic', label: 'Xanh Hyper Blue Ánh Kim', hex: '#0077C8', previewHex: '#0077C8', finish: 'Metallic' },
-  { id: 'obsidian-black', label: 'Đen Obsidian Ánh Kim', hex: '#14171D', previewHex: '#14171D', finish: 'Metallic' },
-  { id: 'alpine-grey', label: 'Xám Alpine Cổ Điển', hex: '#686E74', previewHex: '#686E74', finish: 'Glossy' },
-  { id: 'patagonia-red', label: 'Đỏ Patagonia MANUFAKTUR', hex: '#A61724', previewHex: '#A61724', finish: 'Metallic' },
-];
-
-const AUDI_R8_STUDIO_SWATCHES: readonly StudioSwatch[] = [
-  { id: 'suzuka-grey-factory', label: 'Xám Suzuka nguyên bản', hex: null, previewHex: '#E7E7E7', finish: 'Metallic' },
-  { id: 'tango-red', label: 'Đỏ Tango Ánh Kim', hex: '#B5161B', previewHex: '#B5161B', finish: 'Metallic' },
-  { id: 'ascari-blue', label: 'Xanh Ascari Ánh Kim', hex: '#1B4188', previewHex: '#1B4188', finish: 'Metallic' },
-  { id: 'kemora-grey', label: 'Xám Kemora', hex: '#7A8491', previewHex: '#7A8491', finish: 'Metallic' },
-  { id: 'mythos-black', label: 'Đen Mythos', hex: '#16181D', previewHex: '#16181D', finish: 'Metallic' },
-];
-
-function CarImageGallery({
-  items,
-  brandName,
-  name,
-  bodyTypeName,
-  horsepower,
-  modelYear,
-  price,
-}: {
-  items: CarGalleryItem[];
-  brandName: string;
-  name: string;
-  bodyTypeName: string;
-  horsepower: number;
-  modelYear: number;
-  price?: number;
-}) {
+const CarImageGallery = forwardRef<
+  CarImageGalleryHandle,
+  {
+    slug: string;
+    items: CarGalleryItem[];
+    brandName: string;
+    name: string;
+    bodyTypeName: string;
+    horsepower: number;
+    modelYear: number;
+    price?: number;
+  }
+>(function CarImageGallery(
+  {
+    slug,
+    items,
+    brandName,
+    name,
+    bodyTypeName,
+    horsepower,
+    modelYear,
+    price,
+  },
+  ref,
+) {
   const [targetIndex, setTargetIndex] = useState(0);
   const [stage, setStage] = useState<{
     displayedIndex: number;
     incoming: { index: number; seq: number } | null;
   }>({ displayedIndex: 0, incoming: null });
   const [isClosing, setIsClosing] = useState(false);
+  const [entryFade, setEntryFade] = useState(false);
 
   const dialogRef = useRef<HTMLDialogElement>(null);
   const returnFocus = useRef<HTMLButtonElement>(null);
+  const stageMediaRef = useRef<HTMLSpanElement>(null);
+  const lightboxStageRef = useRef<HTMLDivElement>(null);
+  const previewStripRef = useRef<HTMLDivElement>(null);
+  const triggerRectRef = useRef<DOMRect | null>(null);
+  const activeFlipAnimRef = useRef<Animation | null>(null);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
   const lastSwipe = useRef(0);
   const targetIndexRef = useRef(0);
@@ -254,12 +164,41 @@ function CarImageGallery({
 
   useEffect(() => {
     targetIndexRef.current = index;
+    const strip = previewStripRef.current;
+    const activeBtn = strip?.querySelectorAll('button')?.[index];
+    if (strip && activeBtn && strip.scrollHeight > strip.clientHeight + 8) {
+      activeBtn.scrollIntoView({
+        block: 'nearest',
+        inline: 'nearest',
+        behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+      });
+    }
   }, [index]);
+
+  useEffect(() => {
+    const handoff = consumeCarDetailHandoff(slug);
+    if (!handoff || !items.length) return;
+    const matchedIdx = items.findIndex((entry) => matchesHandoffImage(handoff.imageUrl, entry.url));
+    if (matchedIdx >= 0) {
+      targetIndexRef.current = matchedIdx;
+      setTargetIndex(matchedIdx);
+      setStage({ displayedIndex: matchedIdx, incoming: null });
+    }
+    if (prefersReducedMotion()) return;
+    if (matchedIdx >= 0 && handoff.rect) {
+      const raf = window.requestAnimationFrame(() => {
+        runFlipRectAnimation(stageMediaRef.current, handoff.rect, 340);
+      });
+      return () => window.cancelAnimationFrame(raf);
+    }
+    setEntryFade(true);
+  }, [slug, items]);
 
   useEffect(() => {
     return () => {
       if (incomingTimerRef.current !== null) window.clearTimeout(incomingTimerRef.current);
       if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
+      activeFlipAnimRef.current?.cancel();
     };
   }, []);
 
@@ -320,6 +259,20 @@ function CarImageGallery({
     });
   }
 
+  useImperativeHandle(
+    ref,
+    () => ({
+      selectByUrl(url: string) {
+        const idx = items.findIndex((entry) => matchesHandoffImage(url, entry.url));
+        if (idx >= 0) {
+          selectAngle(idx);
+        }
+      },
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [items],
+  );
+
   function step(direction: number) {
     if (!hasAngles) return;
     const next = (targetIndexRef.current + direction + items.length) % items.length;
@@ -348,11 +301,24 @@ function CarImageGallery({
   function openLightbox(button: HTMLButtonElement) {
     if (Date.now() - lastSwipe.current < 450) return;
     returnFocus.current = button;
+    const sourceRect = (stageMediaRef.current ?? button).getBoundingClientRect();
+    triggerRectRef.current = sourceRect;
     clearCloseTimer();
+    activeFlipAnimRef.current?.cancel();
     isClosingRef.current = false;
     setIsClosing(false);
     if (dialogRef.current && !dialogRef.current.open) {
       dialogRef.current.showModal();
+      if (!prefersReducedMotion()) {
+        window.requestAnimationFrame(() => {
+          activeFlipAnimRef.current = runFlipRectAnimation(
+            lightboxStageRef.current,
+            sourceRect,
+            260,
+            false,
+          );
+        });
+      }
     }
   }
 
@@ -365,6 +331,16 @@ function CarImageGallery({
     }
     isClosingRef.current = true;
     setIsClosing(true);
+    const returnRect = stageMediaRef.current?.getBoundingClientRect() ?? triggerRectRef.current;
+    if (returnRect) {
+      activeFlipAnimRef.current?.cancel();
+      activeFlipAnimRef.current = runFlipRectAnimation(
+        lightboxStageRef.current,
+        returnRect,
+        LIGHTBOX_EXIT_MS,
+        true,
+      );
+    }
     clearCloseTimer();
     closeTimerRef.current = window.setTimeout(() => {
       closeTimerRef.current = null;
@@ -404,7 +380,10 @@ function CarImageGallery({
           <div className={styles.galleryStage}>
             {displayedItem ? (
               <button type="button" className={styles.galleryDisplay} aria-label={'Phóng to ảnh ' + carName} aria-haspopup="dialog" onClick={(event) => openLightbox(event.currentTarget)}>
-                <span className={motionStyles.galleryMedia}>
+                <span
+                  ref={stageMediaRef}
+                  className={motionStyles.galleryMedia + (entryFade ? ' ' + motionStyles.galleryEntryFade : '')}
+                >
                   <img
                     className={motionStyles.galleryImgBase}
                     src={displayedItem.url}
@@ -442,7 +421,7 @@ function CarImageGallery({
             )}
           </div>
           {hasAngles && (
-            <div className={styles.galleryPreviews} role="group" aria-label="Góc nhìn xe">
+            <div ref={previewStripRef} className={styles.galleryPreviews} role="group" aria-label="Góc nhìn xe">
               {previewButtons}
             </div>
           )}
@@ -473,6 +452,8 @@ function CarImageGallery({
           }}
           onClose={() => {
             clearCloseTimer();
+            activeFlipAnimRef.current?.cancel();
+            activeFlipAnimRef.current = null;
             isClosingRef.current = false;
             setIsClosing(false);
             if (returnFocus.current?.isConnected) {
@@ -488,7 +469,7 @@ function CarImageGallery({
             </header>
             <div className={styles.lightboxLayout}>
               <figure>
-                <div className={motionStyles.lightboxStage}>
+                <div ref={lightboxStageRef} className={motionStyles.lightboxStage}>
                   {displayedItem && (
                     <img
                       className={styles.lightboxImage + ' ' + motionStyles.lightboxImgBase}
@@ -538,7 +519,7 @@ function CarImageGallery({
       )}
     </>
   );
-}
+});
 
 function DetailSectionNav({ has3D, hasSpecs, hasVariants, hasDescription }: {
   has3D: boolean;
@@ -636,6 +617,12 @@ export function CarDetailPage({ slug: propSlug }: { slug?: string } = {}) {
     text: string;
     tone: 'added' | 'removed' | 'limit';
   } | null>(null);
+  const galleryRef = useRef<CarImageGalleryHandle>(null);
+  const highlightSeqRef = useRef(0);
+  const [activeHighlightId, setActiveHighlightId] = useState<string | null>(null);
+  const [externalFocusRequest, setExternalFocusRequest] = useState<ExternalCameraFocusRequest | null>(null);
+  const [externalDoorsRequest, setExternalDoorsRequest] = useState<ExternalDoorsRequest | null>(null);
+  const [externalSwatchRequest, setExternalSwatchRequest] = useState<ExternalSwatchRequest | null>(null);
   const compareTimerRef = useRef<number | null>(null);
   const { compareSlugs, toggleCompare } = useCompareStore();
 
@@ -646,6 +633,10 @@ export function CarDetailPage({ slug: propSlug }: { slug?: string } = {}) {
     setHasMounted3D(false);
     setHasToggledView(false);
     setHasSwitchedVariant(false);
+    setActiveHighlightId(null);
+    setExternalFocusRequest(null);
+    setExternalDoorsRequest(null);
+    setExternalSwatchRequest(null);
     setCompareNotice(null);
     if (compareTimerRef.current !== null) {
       window.clearTimeout(compareTimerRef.current);
@@ -741,29 +732,61 @@ export function CarDetailPage({ slug: propSlug }: { slug?: string } = {}) {
 
   const inCompare = compareSlugs.includes(car.slug);
   const carName = car.brandName + ' ' + car.name;
-  const isBmwM4 = car.slug === 'bmw-m4-competition';
-  const isMaybach = car.slug === 'mercedes-maybach-s680';
-  const isAudiRsEtronGt = car.slug === 'audi-rs-etron-gt';
-  const isFerrari296Gtb = car.slug === 'ferrari-296-gtb';
-  const isFerrari12Cilindri = car.slug === 'ferrari-12cilindri-spider';
-  const isFerrariPurosangue = car.slug === 'ferrari-purosangue';
-  const isLamborghiniRevuelto = car.slug === 'lamborghini-revuelto';
-  const isLamborghiniTemerario = car.slug === 'lamborghini-temerario';
-  const isLamborghiniUrusSe = car.slug === 'lamborghini-urus-se';
-  const isToyotaCamry = car.slug === 'toyota-camry-hev';
-  const isToyotaGrSupra = car.slug === 'toyota-gr-supra';
-  const isToyotaLandCruiser300 = car.slug === 'toyota-land-cruiser-300';
-  const isPorscheTaycan = car.slug === 'porsche-taycan';
-  const isAudiRs7 = car.slug === 'audi-rs7';
-  const isBmwM2 = car.slug === 'bmw-m2';
-  const isBmwM5G90 = car.slug === 'bmw-m5-g90';
-  const isAudiR8 = car.slug === 'audi-r8';
-  const isMercedesAmgG63 = car.slug === 'mercedes-amg-g63';
-  const isMercedesAmgSl63 = car.slug === 'mercedes-amg-sl63';
+  const showroomProfile = getVehicleShowroomProfile(car.slug);
+  const detailHighlights = getVehicleDetailHighlights(car.slug).map((spot) =>
+    spot.targetMode === '3d' && !supports3DShowcase
+      ? {
+          ...spot,
+          targetMode: 'gallery' as const,
+          galleryImageUrl: spot.galleryImageUrl ?? galleryItems[0]?.url,
+          badgeLabel: 'Ảnh cận cảnh',
+        }
+      : spot,
+  );
   const showcaseFallbackUrl = activeAsset?.fallbackImageUrl || galleryItems[0]?.url || '/storage/images/poc-coupe-fallback.svg';
   const showcaseTitle = isPorsche ? carName + ' · 911 Turbo S 3D' : carName + (activeVariant ? ' · ' + activeVariant.name : '') + ' 3D';
   const configuratorHref = '/configurator/' + car.slug + (activeVariant ? '?variant=' + encodeURIComponent(activeVariant.id) : '');
   const show3D = supports3DShowcase && showcaseMode === '3d';
+
+  function handleActivateHighlight(highlight: VehicleDetailHighlight) {
+    const seq = ++highlightSeqRef.current;
+    setActiveHighlightId(highlight.id);
+    setHasToggledView(true);
+    if (highlight.targetMode === '3d' && supports3DShowcase) {
+      setHasMounted3D(true);
+      setShowcaseMode('3d');
+      if (highlight.camera) {
+        setExternalFocusRequest({
+          id: highlight.id,
+          position: highlight.camera.position,
+          target: highlight.camera.target,
+          fov: highlight.camera.fov,
+          seq,
+        });
+      }
+      if (typeof highlight.openDoors === 'boolean') {
+        setExternalDoorsRequest({ open: highlight.openDoors, seq });
+      }
+      if (highlight.swatchId) {
+        setExternalSwatchRequest({ swatchId: highlight.swatchId, seq });
+      }
+    } else {
+      setShowcaseMode('gallery');
+      if (highlight.galleryImageUrl) {
+        galleryRef.current?.selectByUrl(highlight.galleryImageUrl);
+      }
+    }
+    const showcaseEl = document.getElementById('vehicle-showcase');
+    if (showcaseEl) {
+      const rect = showcaseEl.getBoundingClientRect();
+      if (rect.top < 0 || rect.bottom > window.innerHeight + 60) {
+        showcaseEl.scrollIntoView({
+          behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+          block: 'start',
+        });
+      }
+    }
+  }
   const summarySpecs: [string, string][] = activeVariant ? [
     ['Phiên bản', activeVariant.name],
     ['Mã phiên bản', activeVariant.trimCode],
@@ -904,7 +927,9 @@ export function CarDetailPage({ slug: propSlug }: { slug?: string } = {}) {
               inert={show3D || undefined}
             >
               <CarImageGallery
+                ref={galleryRef}
                 key={slug}
+                slug={car.slug}
                 items={galleryItems}
                 brandName={car.brandName}
                 name={car.name}
@@ -927,19 +952,68 @@ export function CarDetailPage({ slug: propSlug }: { slug?: string } = {}) {
                   modelUrl={showcaseModelUrl}
                   materialMappings={activeAsset?.materialMappings}
                   hotspots={showroomHotspots}
-                  swatches={isBmwM4 ? BMW_M4_STUDIO_SWATCHES : isBmwM2 ? BMW_M2_STUDIO_SWATCHES : isBmwM5G90 ? BMW_M5_G90_STUDIO_SWATCHES : isMaybach ? MAYBACH_S680_STUDIO_SWATCHES : isMercedesAmgG63 ? MERCEDES_AMG_G63_STUDIO_SWATCHES : isMercedesAmgSl63 ? MERCEDES_AMG_SL63_STUDIO_SWATCHES : isAudiRsEtronGt ? AUDI_RS_ETRON_GT_STUDIO_SWATCHES : isAudiRs7 ? AUDI_RS7_STUDIO_SWATCHES : isAudiR8 ? AUDI_R8_STUDIO_SWATCHES : isFerrari296Gtb ? FERRARI_296_GTB_STUDIO_SWATCHES : isFerrari12Cilindri ? FERRARI_12CILINDRI_SPIDER_STUDIO_SWATCHES : isFerrariPurosangue ? FERRARI_PUROSANGUE_STUDIO_SWATCHES : isLamborghiniRevuelto ? LAMBORGHINI_REVUELTO_STUDIO_SWATCHES : isLamborghiniTemerario ? LAMBORGHINI_TEMERARIO_STUDIO_SWATCHES : isLamborghiniUrusSe ? LAMBORGHINI_URUS_SE_STUDIO_SWATCHES : isToyotaCamry ? TOYOTA_CAMRY_STUDIO_SWATCHES : isToyotaGrSupra ? TOYOTA_GR_SUPRA_STUDIO_SWATCHES : isToyotaLandCruiser300 ? TOYOTA_LAND_CRUISER_300_STUDIO_SWATCHES : isPorscheTaycan ? PORSCHE_TAYCAN_STUDIO_SWATCHES : undefined}
+                  swatches={showroomProfile?.studioSwatches}
                   configuratorHref={configuratorHref}
                   fallbackImageUrl={showcaseFallbackUrl}
                   title={showcaseTitle}
                   subtitle="Showroom 3D tương tác"
+                  initialAutoRotate={false}
                   showConfiguratorLink={false}
                   backdropId={backdropId}
                   onBackdropChange={setBackdropId}
+                  initialOverviewCamera={showroomProfile?.initial3DOverviewCamera}
+                  externalFocusRequest={externalFocusRequest}
+                  externalDoorsRequest={externalDoorsRequest}
+                  externalSwatchRequest={externalSwatchRequest}
                   className="h-[380px] sm:h-[480px] lg:h-[520px]"
                 />
               </div>
             )}
           </div>
+
+          {detailHighlights.length > 0 && (
+            <div className={styles.highlightsBand} aria-label="Chi tiết nổi bật">
+              <div className={styles.highlightsHeader}>
+                <h2>Chi tiết nổi bật</h2>
+                <p>
+                  Chọn điểm nhấn của {car.name} để{' '}
+                  {supports3DShowcase ? 'chuyển góc cận cảnh Showroom 3D hoặc ảnh thực tế' : 'xem ảnh cận cảnh'}{' '}
+                  ({detailHighlights.length} góc quan sát)
+                </p>
+              </div>
+              <div className={styles.highlightsGrid}>
+                {detailHighlights.map((spot) => {
+                  const active = activeHighlightId === spot.id;
+                  const thumbUrl = spot.thumbnailUrl || spot.galleryImageUrl;
+                  return (
+                    <button
+                      key={spot.id}
+                      type="button"
+                      aria-pressed={active}
+                      data-highlight-id={spot.id}
+                      data-has-thumb={thumbUrl ? 'true' : 'false'}
+                      className={styles.highlightCard}
+                      onClick={() => handleActivateHighlight(spot)}
+                    >
+                      {thumbUrl && (
+                        <span className={styles.highlightThumb}>
+                          <img src={thumbUrl} alt="" loading="lazy" decoding="async" />
+                        </span>
+                      )}
+                      <span className={styles.highlightBody}>
+                        <span className={styles.highlightBadge}>
+                          {spot.badgeLabel}
+                          <ArrowUpRight className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        </span>
+                        <strong>{spot.title}</strong>
+                        <span className={styles.highlightCaption}>{spot.caption}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </section>
 
         <div className={styles.pricebar}>

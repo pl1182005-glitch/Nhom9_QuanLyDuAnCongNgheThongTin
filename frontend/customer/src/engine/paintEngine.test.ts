@@ -6,6 +6,7 @@ import {
   normalizeSemanticRole,
   resolveAutomotivePaintTarget,
   stepPaintInterpolation,
+  stepVehiclePaintInterpolation,
   stepWheelRimInterpolation,
 } from './paintEngine';
 
@@ -257,5 +258,55 @@ describe('AUTO360 Customer 3D Paint Engine', () => {
     expect(roleMaterials.SEAT_LEATHER).toHaveLength(1);
     expect(roleMaterials.SEAT_LEATHER[0].color.getHexString()).toBe('232428');
     expect(blackRimMat.color.getHexString()).toBe('000000');
+  });
+
+  it('splits Maybach S680 upper and lower carpaint meshes and interpolates two-tone zones independently', () => {
+    const lowerMat = new THREE.MeshStandardMaterial({ name: '', color: '#3b1100' });
+    const upperMat = new THREE.MeshStandardMaterial({ name: '', color: '#e7d6b1' });
+    const upperTrimMat = new THREE.MeshStandardMaterial({ name: '', color: '#e7d6b1' });
+
+    const root = new THREE.Group();
+    const wrap = (groupName: string, leafName: string, mat: THREE.Material) => {
+      const grp = new THREE.Group();
+      grp.name = groupName;
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), mat);
+      mesh.name = leafName;
+      grp.add(mesh);
+      root.add(grp);
+    };
+
+    wrap('M_M_CarPaint_Max_M_phong4SG1_0', 'Object_10', lowerMat);
+    wrap('M_M_CarPaint_Max_M_phong6SG1_0', 'Object_11', upperMat);
+    wrap('M_M_CarPaintNormal_Max_M_phong6SG1_0', 'Object_12', upperTrimMat);
+
+    const { roleMaterials, bodyPaintZones } = cloneAndPrepareMaterials(root, [
+      { semanticRole: 'BodyPaint', targetMaterialPattern: 'M_M_CarPaint.*_0', useRegex: true },
+    ]);
+
+    expect(roleMaterials.BODY_PAINT).toHaveLength(3);
+    expect(bodyPaintZones.primary).toHaveLength(1);
+    expect(bodyPaintZones.secondary).toHaveLength(2);
+
+    stepVehiclePaintInterpolation(
+      roleMaterials,
+      bodyPaintZones,
+      { hexColor: '#6B1A16', finish: 'Metallic', secondaryHexColor: '#C6B089', secondaryFinish: 'Metallic' },
+      0.1,
+      true,
+    );
+    expect(bodyPaintZones.primary[0].color.getHexString()).toBe('6b1a16');
+    expect(bodyPaintZones.secondary[0].color.getHexString()).toBe('c6b089');
+    expect(bodyPaintZones.secondary[1].color.getHexString()).toBe('c6b089');
+
+    stepVehiclePaintInterpolation(
+      roleMaterials,
+      bodyPaintZones,
+      { hexColor: '#181A1F', finish: 'Metallic', secondaryHexColor: null },
+      0.1,
+      true,
+    );
+    for (const mat of roleMaterials.BODY_PAINT) {
+      expect(mat.color.getHexString()).toBe('181a1f');
+    }
   });
 });

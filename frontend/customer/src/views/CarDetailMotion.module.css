@@ -121,6 +121,16 @@
   animation: lightbox-backdrop-exit 220ms var(--race-motion, cubic-bezier(.18, .76, .18, 1)) both;
 }
 
+.galleryEntryFade {
+  animation: gallery-img-enter 220ms var(--race-motion, cubic-bezier(.18, .76, .18, 1)) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .galleryEntryFade {
+    animation: none !important;
+  }
+}
+
 .showcaseStage {
   position: relative;
   overflow: clip;

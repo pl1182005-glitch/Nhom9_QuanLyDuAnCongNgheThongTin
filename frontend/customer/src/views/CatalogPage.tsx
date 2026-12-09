@@ -1,16 +1,30 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { ArrowDownUp, Calendar, ChevronLeft, ChevronRight, GitCompareArrows, Layers, Search, SlidersHorizontal, X } from 'lucide-react';
+import { LayoutGroup, motion } from 'motion/react';
+import {
+  ArrowDownUp,
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+  GitCompareArrows,
+  Layers,
+  Search,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react';
 import { EmptyPanel, ErrorPanel, VehicleStudioVisual } from '../components/ui/ShowroomPrimitives';
 import { CompareTray } from '../components/compare/CompareTray';
 import { resolveBrandLogoUrl } from '../lib/brandArtwork';
+import { captureCarDetailHandoff } from '../lib/detailHandoff';
+import { TRANSITION_FAST } from '../lib/motionTokens';
+import { getCatalogColorSwatches, type CatalogColorSwatch } from '../lib/vehicleShowroomCatalog';
 import { fetchBrands, fetchCatalogLookups, fetchCars } from '../services/apiClient';
 import { useCompareStore } from '../stores/compareStore';
-import { formatVnd } from '../utils/formatters';
+import { formatPriceOrContact } from '../utils/formatters';
 import styles from './VehiclePages.module.css';
 
 const PRICE_BANDS = [
@@ -35,6 +49,34 @@ function readPrice(value: string) {
   return Number.isFinite(price) && price >= 0 ? price : undefined;
 }
 
+function prefersReducedMotion(): boolean {
+  return typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function preloadImage(url: string): Promise<boolean> {
+  if (typeof window === 'undefined') return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const img = new window.Image();
+    img.decoding = 'async';
+    let done = false;
+    const finish = (ok: boolean) => {
+      if (done) return;
+      done = true;
+      resolve(ok);
+    };
+    img.onload = () => {
+      if (typeof img.decode === 'function') {
+        img.decode().then(() => finish(true), () => finish(true));
+      } else {
+        finish(true);
+      }
+    };
+    img.onerror = () => finish(false);
+    img.src = url;
+    if (img.complete && img.naturalWidth > 0) finish(true);
+  });
+}
+
 export function CatalogPage() {
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -47,17 +89,29 @@ export function CatalogPage() {
   const [noticeVisible, setNoticeVisible] = useState(false);
   const [openPanel, setOpenPanel] = useState<'filter' | 'sort' | null>(null);
   const [featuredSlug, setFeaturedSlug] = useState('');
+  const [settledSlug, setSettledSlug] = useState('');
+  const [stripSettling, setStripSettling] = useState(false);
+  const [selectedSwatchBySlug, setSelectedSwatchBySlug] = useState<Record<string, string>>({});
+  const [displayedPhotoBySlug, setDisplayedPhotoBySlug] = useState<Record<string, string>>({});
+
   const filterTrigger = useRef<HTMLButtonElement>(null);
   const sortTrigger = useRef<HTMLButtonElement>(null);
   const controlPanel = useRef<HTMLFormElement>(null);
   const brandRail = useRef<HTMLDivElement>(null);
   const vehicleRail = useRef<HTMLDivElement>(null);
+  const photoLinkRefs = useRef<Record<string, HTMLAnchorElement | null>>({});
   const noticeTimerRef = useRef<number | null>(null);
   const noticeExitTimerRef = useRef<number | null>(null);
+  const settleTimerRef = useRef<number | null>(null);
+  const stripTimerRef = useRef<number | null>(null);
+  const colorSeqBySlugRef = useRef<Record<string, number>>({});
+  const brandClickRef = useRef<{ slug: string | null; at: number }>({ slug: null, at: 0 });
 
   const q = searchParams.get('q') ?? '';
   const [searchInput, setSearchInput] = useState(q);
-  const brand = searchParams.get('brand') ?? '';
+  const urlBrand = searchParams.get('brand') ?? '';
+  const [selectedBrand, setSelectedBrand] = useState(urlBrand);
+  const brand = selectedBrand;
   const segment = searchParams.get('segment') ?? '';
   const bodyType = searchParams.get('bodyType') ?? '';
   const fuelType = searchParams.get('fuelType') ?? '';
@@ -66,6 +120,20 @@ export function CatalogPage() {
   const maxPrice = searchParams.get('maxPrice') ?? '';
   const page = Math.max(1, Math.floor(Number(searchParams.get('page') ?? '1')) || 1);
   const priceBand = PRICE_BANDS.find((band) => band.minPrice === minPrice && band.maxPrice === maxPrice);
+
+  useEffect(() => {
+    const pending = brandClickRef.current;
+    if (pending.slug !== null) {
+      if (urlBrand === pending.slug) {
+        brandClickRef.current.slug = null;
+      } else if (Date.now() - pending.at < 800) {
+        return;
+      } else {
+        brandClickRef.current.slug = null;
+      }
+    }
+    setSelectedBrand(urlBrand);
+  }, [urlBrand]);
 
   function updateParams(changes: Record<string, string>, replace = false) {
     const next = new URLSearchParams(searchParams.toString());
@@ -79,10 +147,46 @@ export function CatalogPage() {
     else router.push(path, { scroll: false });
   }
 
+  const markCarSettled = useCallback((slug: string, immediate = false) => {
+    if (settleTimerRef.current !== null) {
+      window.clearTimeout(settleTimerRef.current);
+      settleTimerRef.current = null;
+    }
+    setFeaturedSlug(slug);
+    if (immediate || prefersReducedMotion()) {
+      setSettledSlug(slug);
+      return;
+    }
+    setSettledSlug('');
+    settleTimerRef.current = window.setTimeout(() => {
+      settleTimerRef.current = null;
+      setSettledSlug(slug);
+    }, 240);
+  }, []);
+
+  const centerCarCard = useCallback((slug: string, immediate = false) => {
+    const rail = vehicleRail.current;
+    if (!rail) return;
+    const cards = Array.from(rail.querySelectorAll<HTMLElement>('[data-car-slug]'));
+    const card = cards.find((el) => el.dataset.carSlug === slug);
+    if (!card) return;
+    const targetLeft = Math.max(0, card.offsetLeft - (rail.clientWidth - card.clientWidth) / 2);
+    if (typeof rail.scrollTo === 'function') {
+      rail.scrollTo({
+        left: targetLeft,
+        behavior: immediate || prefersReducedMotion() ? 'auto' : 'smooth',
+      });
+    } else {
+      rail.scrollLeft = targetLeft;
+    }
+  }, []);
+
   useEffect(() => {
     return () => {
       if (noticeTimerRef.current !== null) window.clearTimeout(noticeTimerRef.current);
       if (noticeExitTimerRef.current !== null) window.clearTimeout(noticeExitTimerRef.current);
+      if (settleTimerRef.current !== null) window.clearTimeout(settleTimerRef.current);
+      if (stripTimerRef.current !== null) window.clearTimeout(stripTimerRef.current);
     };
   }, []);
 
@@ -95,8 +199,7 @@ export function CatalogPage() {
       window.clearTimeout(noticeExitTimerRef.current);
       noticeExitTimerRef.current = null;
     }
-    const reduced = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduced) {
+    if (prefersReducedMotion()) {
       setNoticeVisible(false);
       setFeedbackNotice(null);
       return;
@@ -147,7 +250,7 @@ export function CatalogPage() {
         setOpenPanel(null);
       }
     }
-    function onEscape(event: KeyboardEvent) {
+    function onEscape(event: globalThis.KeyboardEvent) {
       if (event.key !== 'Escape') return;
       const trigger = openPanel === 'filter' ? filterTrigger : sortTrigger;
       setOpenPanel(null);
@@ -165,24 +268,51 @@ export function CatalogPage() {
   const lookupsQuery = useQuery({ queryKey: ['catalog', 'lookups'], queryFn: fetchCatalogLookups });
   const carsQuery = useQuery({
     queryKey: ['catalog', 'cars', { q, brand, segment, bodyType, fuelType, sort, minPrice, maxPrice, page }],
-    queryFn: () => fetchCars({
-      q: q || undefined,
-      brand: brand || undefined,
-      segment: segment || undefined,
-      bodyType: bodyType || undefined,
-      fuelType: fuelType || undefined,
-      sort: sort || undefined,
-      minPrice: readPrice(minPrice),
-      maxPrice: readPrice(maxPrice),
-      page,
-      pageSize: 8,
-    }),
+    queryFn: ({ signal }) =>
+      fetchCars(
+        {
+          q: q || undefined,
+          brand: brand || undefined,
+          segment: segment || undefined,
+          bodyType: bodyType || undefined,
+          fuelType: fuelType || undefined,
+          sort: sort || undefined,
+          minPrice: readPrice(minPrice),
+          maxPrice: readPrice(maxPrice),
+          page,
+          pageSize: 8,
+        },
+        signal,
+      ),
     placeholderData: keepPreviousData,
   });
 
   const cars = carsQuery.data?.items ?? [];
   const activeBrand = brandsQuery.data?.find((item) => item.slug === brand);
-  const activeCar = cars.find((car) => car.slug === featuredSlug) ?? cars[Math.min(1, cars.length - 1)];
+  const defaultFeaturedIndex = cars.length > 0 ? Math.min(1, cars.length - 1) : -1;
+  const resolvedIndex = cars.findIndex((car) => car.slug === featuredSlug);
+  const activeIndex = resolvedIndex >= 0 ? resolvedIndex : defaultFeaturedIndex;
+  const activeCar = activeIndex >= 0 ? cars[activeIndex] : undefined;
+  const carsSignature = cars.map((c) => c.slug).join('|');
+
+  // Re-center spotlight cleanly whenever fresh query results replace previous brand/page data
+  useEffect(() => {
+    if (!cars.length || carsQuery.isPlaceholderData) return;
+    const defaultCar = cars[Math.min(1, cars.length - 1)];
+    if (!defaultCar) return;
+    markCarSettled(defaultCar.slug, true);
+    centerCarCard(defaultCar.slug, true);
+    if (!prefersReducedMotion()) {
+      setStripSettling(true);
+      if (stripTimerRef.current !== null) window.clearTimeout(stripTimerRef.current);
+      stripTimerRef.current = window.setTimeout(() => {
+        stripTimerRef.current = null;
+        setStripSettling(false);
+      }, 200);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [carsSignature, carsQuery.isPlaceholderData]);
+
   const filters = [
     { key: 'segment', label: 'Phân khúc', value: segment, items: lookupsQuery.data?.segments },
     { key: 'bodyType', label: 'Dáng xe', value: bodyType, items: lookupsQuery.data?.bodyTypes },
@@ -193,13 +323,85 @@ export function CatalogPage() {
 
   function clearFilters() {
     setSearchInput('');
+    setSelectedBrand('');
     setOpenPanel(null);
     router.push('/cars', { scroll: false });
     showNotice('Đã xóa toàn bộ bộ lọc');
   }
 
+  function handleSelectBrand(nextBrandSlug: string, label: string) {
+    brandClickRef.current = { slug: nextBrandSlug, at: Date.now() };
+    setSelectedBrand(nextBrandSlug);
+    updateParams({ brand: nextBrandSlug });
+    if (nextBrandSlug) {
+      showNotice(`Đã chọn hãng ${label}`);
+    } else if (brand) {
+      showNotice('Đang hiển thị tất cả hãng xe');
+    }
+  }
+
   function moveRail(rail: HTMLDivElement | null, direction: number) {
-    rail?.scrollBy({ left: direction * rail.clientWidth });
+    rail?.scrollBy({ left: direction * Math.max(220, rail.clientWidth * 0.65), behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+  }
+
+  function stepFeaturedCar(direction: -1 | 1) {
+    if (!cars.length) return;
+    const baseIdx = activeIndex >= 0 ? activeIndex : 0;
+    const nextIdx = Math.max(0, Math.min(cars.length - 1, baseIdx + direction));
+    const nextCar = cars[nextIdx];
+    if (!nextCar) return;
+    markCarSettled(nextCar.slug);
+    centerCarCard(nextCar.slug);
+  }
+
+  function handleSelectSwatch(slug: string, swatch: CatalogColorSwatch) {
+    setSelectedSwatchBySlug((prev) => ({ ...prev, [slug]: swatch.id }));
+    const nextSeq = (colorSeqBySlugRef.current[slug] ?? 0) + 1;
+    colorSeqBySlugRef.current[slug] = nextSeq;
+    void preloadImage(swatch.imageUrl).then((ok) => {
+      if (!ok || colorSeqBySlugRef.current[slug] !== nextSeq) return;
+      setDisplayedPhotoBySlug((prev) => ({ ...prev, [slug]: swatch.imageUrl }));
+    });
+  }
+
+  function handleSwatchKeyDown(
+    event: KeyboardEvent<HTMLButtonElement>,
+    slug: string,
+    swatches: readonly CatalogColorSwatch[],
+    index: number,
+  ) {
+    const keyMap: Record<string, number> = {
+      ArrowRight: (index + 1) % swatches.length,
+      ArrowLeft: (index - 1 + swatches.length) % swatches.length,
+      Home: 0,
+      End: swatches.length - 1,
+    };
+    const nextIdx = keyMap[event.key];
+    if (nextIdx === undefined) return;
+    event.preventDefault();
+    const targetSwatch = swatches[nextIdx];
+    if (!targetSwatch) return;
+    handleSelectSwatch(slug, targetSwatch);
+    const parent = event.currentTarget.parentElement;
+    parent?.querySelectorAll<HTMLButtonElement>('[data-swatch-btn]')?.[nextIdx]?.focus();
+  }
+
+  function handleOpenDetailHandoff(slug: string, imageUrl: string | null | undefined) {
+    if (!imageUrl) return;
+    const el = photoLinkRefs.current[slug];
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    captureCarDetailHandoff({
+      slug,
+      imageUrl,
+      rect: {
+        left: rect.left,
+        top: rect.top,
+        width: rect.width,
+        height: rect.height,
+      },
+    });
   }
 
   return (
@@ -221,8 +423,14 @@ export function CatalogPage() {
                 return headingLogo ? <img className={styles.headingLogo} src={headingLogo} alt="" /> : null;
               })()}
               <div>
-                <h1>Kho xe{activeBrand ? ' ' + activeBrand.name : ''}</h1>
-                <p role="status">{carsQuery.isLoading ? 'Đang tải danh mục xe…' : carsQuery.isError ? '' : (carsQuery.data?.totalCount ?? 0) + ' mẫu xe'}</p>
+                <h1 data-testid="catalog-heading">Kho xe{activeBrand ? ' ' + activeBrand.name : ''}</h1>
+                <p role="status">
+                  {carsQuery.isLoading
+                    ? 'Đang tải danh mục xe…'
+                    : carsQuery.isError
+                      ? ''
+                      : (carsQuery.data?.totalCount ?? 0) + ' mẫu xe'}
+                </p>
               </div>
             </div>
             <Link href="/compare" className={styles.button}>
@@ -356,39 +564,58 @@ export function CatalogPage() {
           </form>
 
           {brandsQuery.data && brandsQuery.data.length > 0 && (
-            <section className={styles.brandPicker} aria-label="Chọn hãng xe">
-              <button className={styles.iconButton} type="button" aria-label="Hãng xe trước" onClick={() => moveRail(brandRail.current, -1)}><ChevronLeft aria-hidden="true" /></button>
-              <div ref={brandRail} className={styles.brandRail}>
-                <button
-                  type="button"
-                  aria-pressed={!brand}
-                  onClick={() => {
-                    updateParams({ brand: '' });
-                    if (brand) showNotice('Đang hiển thị tất cả hãng xe');
-                  }}
-                >
-                  Tất cả hãng
+            <LayoutGroup id="catalog-brand-rail">
+              <section className={styles.brandPicker} aria-label="Chọn hãng xe">
+                <button className={styles.iconButton} type="button" aria-label="Hãng xe trước" onClick={() => moveRail(brandRail.current, -1)}>
+                  <ChevronLeft aria-hidden="true" />
                 </button>
-                {brandsQuery.data.map((item) => {
-                  const brandLogo = resolveBrandLogoUrl(item.slug, item.logoUrl);
-                  return (
-                    <button
-                      key={item.slug}
-                      type="button"
-                      aria-pressed={item.slug === brand}
-                      onClick={() => {
-                        updateParams({ brand: item.slug });
-                        showNotice(`Đã chọn hãng ${item.name}`);
-                      }}
-                    >
-                      {brandLogo && <img src={brandLogo} alt="" />}
-                      {item.name}
-                    </button>
-                  );
-                })}
-              </div>
-              <button className={styles.iconButton} type="button" aria-label="Hãng xe tiếp theo" onClick={() => moveRail(brandRail.current, 1)}><ChevronRight aria-hidden="true" /></button>
-            </section>
+                <div ref={brandRail} className={styles.brandRail}>
+                  <button
+                    type="button"
+                    data-brand-slug=""
+                    aria-pressed={!brand}
+                    onClick={() => handleSelectBrand('', 'Tất cả hãng')}
+                  >
+                    <span>Tất cả hãng</span>
+                    {!brand && (
+                      <motion.span
+                        layoutId="catalog-brand-active-indicator"
+                        transition={TRANSITION_FAST}
+                        aria-hidden="true"
+                        className={styles.brandActiveIndicator}
+                      />
+                    )}
+                  </button>
+                  {brandsQuery.data.map((item) => {
+                    const brandLogo = resolveBrandLogoUrl(item.slug, item.logoUrl);
+                    const isSelected = item.slug === brand;
+                    return (
+                      <button
+                        key={item.slug}
+                        type="button"
+                        data-brand-slug={item.slug}
+                        aria-pressed={isSelected}
+                        onClick={() => handleSelectBrand(item.slug, item.name)}
+                      >
+                        {brandLogo && <img src={brandLogo} alt="" />}
+                        <span>{item.name}</span>
+                        {isSelected && (
+                          <motion.span
+                            layoutId="catalog-brand-active-indicator"
+                            transition={TRANSITION_FAST}
+                            aria-hidden="true"
+                            className={styles.brandActiveIndicator}
+                          />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+                <button className={styles.iconButton} type="button" aria-label="Hãng xe tiếp theo" onClick={() => moveRail(brandRail.current, 1)}>
+                  <ChevronRight aria-hidden="true" />
+                </button>
+              </section>
+            </LayoutGroup>
           )}
           {brandsQuery.isError && (
             <button type="button" className={styles.button} onClick={() => void brandsQuery.refetch()}>
@@ -416,47 +643,157 @@ export function CatalogPage() {
             {carsQuery.isLoading ? (
               <div className={styles.skeleton} aria-hidden="true" />
             ) : carsQuery.isError ? (
-              <ErrorPanel title="Không thể tải danh mục xe" detail="Vui lòng thử tải lại danh mục." onRetry={() => void carsQuery.refetch()} retrying={carsQuery.isFetching} />
+              <ErrorPanel
+                title="Không thể tải danh mục xe"
+                detail="Vui lòng thử tải lại danh mục."
+                onRetry={() => void carsQuery.refetch()}
+                retrying={carsQuery.isFetching}
+              />
             ) : cars.length > 0 ? (
               <div className={styles.vehiclePicker}>
                 {cars.length > 1 && (
-                  <button type="button" className={styles.iconButton} aria-label="Nhóm xe trước" onClick={() => moveRail(vehicleRail.current, -1)}><ChevronLeft aria-hidden="true" /></button>
+                  <button
+                    type="button"
+                    className={styles.iconButton}
+                    aria-label="Xe trước"
+                    disabled={activeIndex <= 0}
+                    onClick={() => stepFeaturedCar(-1)}
+                  >
+                    <ChevronLeft aria-hidden="true" />
+                  </button>
                 )}
                 <div
-                  key={JSON.stringify([q, brand, segment, bodyType, fuelType, sort, minPrice, maxPrice, page])}
                   ref={vehicleRail}
                   className={styles.vehicleRail}
                   role="region"
                   aria-label="Bộ sưu tập xe"
                   tabIndex={cars.length > 1 ? 0 : undefined}
-                  data-updating={carsQuery.isPlaceholderData}
+                  data-updating={carsQuery.isPlaceholderData ? 'true' : stripSettling ? 'settling' : 'false'}
+                  onKeyDown={(event) => {
+                    if (event.target !== event.currentTarget) return;
+                    if (event.key === 'ArrowRight') {
+                      event.preventDefault();
+                      stepFeaturedCar(1);
+                    } else if (event.key === 'ArrowLeft') {
+                      event.preventDefault();
+                      stepFeaturedCar(-1);
+                    }
+                  }}
                 >
                   {cars.map((car, index) => {
                     const inCompare = compareSlugs.includes(car.slug);
                     const name = [car.brandName, car.name].join(' ');
+                    const isActive = activeCar?.slug === car.slug;
+                    const isSettled = isActive && settledSlug === car.slug;
+                    const swatches = getCatalogColorSwatches(car.slug);
+                    const activeSwatch =
+                      swatches.find((s) => s.id === selectedSwatchBySlug[car.slug]) ?? swatches[0];
+                    const currentPhotoUrl = displayedPhotoBySlug[car.slug] ?? car.thumbnailUrl;
+
                     return (
                       <article
                         key={car.slug}
+                        data-car-slug={car.slug}
                         className={styles.exhibit}
-                        data-active={activeCar?.slug === car.slug}
-                        onMouseEnter={() => setFeaturedSlug(car.slug)}
-                        onFocus={() => setFeaturedSlug(car.slug)}
+                        data-active={isActive ? 'true' : 'false'}
+                        data-settled={isSettled ? 'true' : 'false'}
+                        onMouseEnter={() => {
+                          if (featuredSlug !== car.slug) markCarSettled(car.slug, true);
+                        }}
+                        onFocus={() => {
+                          if (featuredSlug !== car.slug) markCarSettled(car.slug, true);
+                        }}
                       >
-                        <Link href={'/cars/' + car.slug} className={styles.exhibitPhoto} aria-label={'Xem ' + name}>
-                          <VehicleStudioVisual thumbnailUrl={car.thumbnailUrl} brandName={car.brandName} name={car.name} bodyTypeName={car.bodyTypeName} horsepower={car.maxHorsepower} priority={index < 3} />
-                        </Link>
+                        <div className={styles.exhibitPhotoWrap}>
+                          <Link
+                            ref={(el) => {
+                              photoLinkRefs.current[car.slug] = el;
+                            }}
+                            href={'/cars/' + car.slug}
+                            className={styles.exhibitPhoto}
+                            aria-label={'Xem ' + name}
+                            onClick={() => handleOpenDetailHandoff(car.slug, currentPhotoUrl)}
+                          >
+                            <VehicleStudioVisual
+                              thumbnailUrl={currentPhotoUrl}
+                              brandName={car.brandName}
+                              name={car.name}
+                              bodyTypeName={car.bodyTypeName}
+                              horsepower={car.maxHorsepower}
+                              priority={index < 3}
+                            />
+                          </Link>
+                        </div>
+
+                        <div className={styles.exhibitSwatchSlot}>
+                          {isActive && swatches.length > 0 && (
+                            <div
+                              className={styles.exhibitSwatchRow}
+                              role="group"
+                              aria-label={'Màu sơn trưng bày ' + name}
+                            >
+                              <div className={styles.exhibitSwatches}>
+                                {swatches.map((swatch, swatchIdx) => {
+                                  const selected = activeSwatch?.id === swatch.id;
+                                  return (
+                                    <button
+                                      key={swatch.id}
+                                      type="button"
+                                      data-swatch-btn
+                                      data-swatch-id={swatch.id}
+                                      aria-label={`Xem màu ${swatch.label}`}
+                                      aria-pressed={selected}
+                                      title={swatch.label}
+                                      className={styles.exhibitSwatchBtn}
+                                      style={{ '--swatch-hex': swatch.hex } as React.CSSProperties}
+                                      onClick={() => handleSelectSwatch(car.slug, swatch)}
+                                      onKeyDown={(ev) => handleSwatchKeyDown(ev, car.slug, swatches, swatchIdx)}
+                                    >
+                                      <span className={styles.exhibitSwatchDot} aria-hidden="true" />
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                              {activeSwatch && (
+                                <span className={styles.exhibitSwatchLabel}>{activeSwatch.label}</span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+
                         <div className={styles.exhibitInfo}>
-                          <h2><Link href={'/cars/' + car.slug}>{name}</Link></h2>
+                          <h2>
+                            <Link
+                              href={'/cars/' + car.slug}
+                              onClick={() => handleOpenDetailHandoff(car.slug, currentPhotoUrl)}
+                            >
+                              {name}
+                            </Link>
+                          </h2>
                           <ul className={styles.facts}>
                             <li>{car.launchYear}</li>
                             <li>{car.bodyTypeName}</li>
                             {car.maxHorsepower > 0 && <li>{car.maxHorsepower} HP</li>}
                           </ul>
                           <div className={styles.exhibitFooter}>
-                            <strong>{car.startingPrice > 0 ? formatVnd(car.startingPrice) : 'Liên hệ'}</strong>
+                            <strong>{formatPriceOrContact(car.startingPrice)}</strong>
                             <div className={styles.actions}>
-                              <Link href={'/configurator/' + car.slug} className={styles.iconButton} aria-label={'Cấu hình 3D ' + name} title="Cấu hình 3D"><Layers aria-hidden="true" /></Link>
-                              <Link href={'/test-drive?model=' + encodeURIComponent(car.slug)} className={styles.iconButton} aria-label={'Đặt lịch lái thử ' + name} title="Đặt lịch lái thử"><Calendar aria-hidden="true" /></Link>
+                              <Link
+                                href={'/configurator/' + car.slug}
+                                className={styles.iconButton}
+                                aria-label={'Cấu hình 3D ' + name}
+                                title="Cấu hình 3D"
+                              >
+                                <Layers aria-hidden="true" />
+                              </Link>
+                              <Link
+                                href={'/test-drive?model=' + encodeURIComponent(car.slug)}
+                                className={styles.iconButton}
+                                aria-label={'Đặt lịch lái thử ' + name}
+                                title="Đặt lịch lái thử"
+                              >
+                                <Calendar aria-hidden="true" />
+                              </Link>
                               <button
                                 type="button"
                                 className={styles.iconButton}
@@ -484,11 +821,23 @@ export function CatalogPage() {
                   })}
                 </div>
                 {cars.length > 1 && (
-                  <button type="button" className={styles.iconButton} aria-label="Nhóm xe tiếp theo" onClick={() => moveRail(vehicleRail.current, 1)}><ChevronRight aria-hidden="true" /></button>
+                  <button
+                    type="button"
+                    className={styles.iconButton}
+                    aria-label="Xe tiếp theo"
+                    disabled={activeIndex >= cars.length - 1}
+                    onClick={() => stepFeaturedCar(1)}
+                  >
+                    <ChevronRight aria-hidden="true" />
+                  </button>
                 )}
               </div>
             ) : (
-              <EmptyPanel title="Không tìm thấy mẫu xe" detail="Hãy đổi từ khóa hoặc xóa bớt bộ lọc." action={filtered && <button type="button" className={styles.primary} onClick={clearFilters}>Xóa bộ lọc</button>} />
+              <EmptyPanel
+                title="Không tìm thấy mẫu xe"
+                detail="Hãy đổi từ khóa hoặc xóa bớt bộ lọc."
+                action={filtered && <button type="button" className={styles.primary} onClick={clearFilters}>Xóa bộ lọc</button>}
+              />
             )}
           </div>
 

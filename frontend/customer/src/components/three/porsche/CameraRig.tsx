@@ -5,6 +5,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
+import type { CameraViewTuple } from '../../../lib/vehicleShowroomCatalog';
 
 export type PorscheCameraPresetId = 'overview' | 'front' | 'side' | 'rear' | 'top';
 
@@ -62,6 +63,7 @@ export const PORSCHE_CAMERA_PRESETS: readonly PorscheCameraPreset[] = [
 
 export interface CameraFocusTarget {
   id: string;
+  seq?: number;
   position: [number, number, number];
   target: [number, number, number];
   fov: number;
@@ -69,6 +71,7 @@ export interface CameraFocusTarget {
 
 export interface CameraRigProps {
   activePresetId: PorscheCameraPresetId;
+  initialOverviewCamera?: CameraViewTuple;
   focusTarget?: CameraFocusTarget | null;
   restoreCounter?: number;
   autoRotate: boolean;
@@ -84,6 +87,7 @@ function getResponsiveFov(baseFov: number, viewportWidth: number): number {
 
 export function CameraRig({
   activePresetId,
+  initialOverviewCamera,
   focusTarget = null,
   restoreCounter = 0,
   autoRotate,
@@ -91,10 +95,19 @@ export function CameraRig({
   reducedMotion,
 }: CameraRigProps) {
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
-  const { camera, size } = useThree();
+  const { camera, gl, size } = useThree();
 
-  const preset =
+  const rawPreset =
     PORSCHE_CAMERA_PRESETS.find((item) => item.id === activePresetId) ?? PORSCHE_CAMERA_PRESETS[0];
+  const preset =
+    activePresetId === 'overview' && initialOverviewCamera
+      ? {
+          ...rawPreset,
+          position: initialOverviewCamera.position,
+          target: initialOverviewCamera.target,
+          fov: initialOverviewCamera.fov,
+        }
+      : rawPreset;
 
   const desiredPos = useRef(new THREE.Vector3(...preset.position));
   const desiredTarget = useRef(new THREE.Vector3(...preset.target));
@@ -110,7 +123,23 @@ export function CameraRig({
   const prevPresetIdRef = useRef<PorscheCameraPresetId>(activePresetId);
   const prevResetCounterRef = useRef<number>(resetCounter);
   const prevRestoreCounterRef = useRef<number>(restoreCounter);
-  const prevFocusIdRef = useRef<string | null>(focusTarget?.id ?? null);
+  const prevFocusKeyRef = useRef<string | null>(
+    focusTarget ? `${focusTarget.id}::${focusTarget.seq ?? 0}` : null,
+  );
+
+  // Immediately yield control back to the user on any pointer drag or wheel interaction
+  useEffect(() => {
+    const dom = gl.domElement;
+    const cancelTransition = () => {
+      isTransitioning.current = false;
+    };
+    dom.addEventListener('pointerdown', cancelTransition, { passive: true });
+    dom.addEventListener('wheel', cancelTransition, { passive: true });
+    return () => {
+      dom.removeEventListener('pointerdown', cancelTransition);
+      dom.removeEventListener('wheel', cancelTransition);
+    };
+  }, [gl]);
 
   const snapImmediate = () => {
     if (!controlsRef.current) return;
@@ -129,14 +158,14 @@ export function CameraRig({
     const presetChanged = prevPresetIdRef.current !== activePresetId;
     const resetTriggered = prevResetCounterRef.current !== resetCounter;
     const restoreTriggered = prevRestoreCounterRef.current !== restoreCounter;
-    const nextFocusId = focusTarget?.id ?? null;
-    const enteringHotspot = prevFocusIdRef.current === null && nextFocusId !== null;
-    const hotspotChanged = prevFocusIdRef.current !== nextFocusId;
+    const nextFocusKey = focusTarget ? `${focusTarget.id}::${focusTarget.seq ?? 0}` : null;
+    const enteringHotspot = prevFocusKeyRef.current === null && nextFocusKey !== null;
+    const hotspotChanged = prevFocusKeyRef.current !== nextFocusKey;
 
     prevPresetIdRef.current = activePresetId;
     prevResetCounterRef.current = resetCounter;
     prevRestoreCounterRef.current = restoreCounter;
-    prevFocusIdRef.current = nextFocusId;
+    prevFocusKeyRef.current = nextFocusKey;
 
     if (!initialized.current && controlsRef.current) {
       if (focusTarget) {
@@ -214,7 +243,7 @@ export function CameraRig({
       return;
     }
 
-    const alpha = 1 - Math.exp(-5.5 * Math.min(delta, 0.1));
+    const alpha = 1 - Math.exp(-6.5 * Math.min(delta, 0.1));
     camera.position.lerp(desiredPos.current, alpha);
     controlsRef.current.target.lerp(desiredTarget.current, alpha);
 
@@ -243,7 +272,7 @@ export function CameraRig({
       makeDefault
       target={preset.target}
       enableDamping
-      dampingFactor={0.07}
+      dampingFactor={0.08}
       enablePan={false}
       autoRotate={autoRotate && !reducedMotion && !focusTarget}
       autoRotateSpeed={0.65}

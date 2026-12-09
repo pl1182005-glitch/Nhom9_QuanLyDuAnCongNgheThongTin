@@ -61,6 +61,27 @@ export interface StudioSwatch {
   hex: string | null;
   previewHex: string;
   finish: PaintFinishType;
+  secondaryHex?: string | null;
+  secondaryPreviewHex?: string | null;
+  secondaryFinish?: PaintFinishType | null;
+}
+
+export interface ExternalCameraFocusRequest {
+  id: string;
+  position: [number, number, number];
+  target: [number, number, number];
+  fov: number;
+  seq: number;
+}
+
+export interface ExternalDoorsRequest {
+  open: boolean;
+  seq: number;
+}
+
+export interface ExternalSwatchRequest {
+  swatchId: string;
+  seq: number;
 }
 
 export interface Porsche3DViewerProps {
@@ -85,6 +106,18 @@ export interface Porsche3DViewerProps {
   defaultBackdropId?: StageBackdropId;
   onBackdropChange?: (next: StageBackdropId) => void;
   enableBackdrop?: boolean;
+  /** Optional opening overview camera aligned with gallery hero still */
+  initialOverviewCamera?: {
+    position: [number, number, number];
+    target: [number, number, number];
+    fov: number;
+  };
+  /** Imperative camera focus request from detail highlights section */
+  externalFocusRequest?: ExternalCameraFocusRequest | null;
+  /** Imperative door state request from detail highlights section */
+  externalDoorsRequest?: ExternalDoorsRequest | null;
+  /** Imperative studio paint swatch request from detail highlights section */
+  externalSwatchRequest?: ExternalSwatchRequest | null;
 }
 
 const STUDIO_SWATCHES: readonly StudioSwatch[] = [
@@ -123,6 +156,152 @@ function ViewerRendererSync({ transparentBg }: { transparentBg: boolean }) {
       gl.setClearColor('#101112', 1);
     }
   }, [gl, transparentBg]);
+  return null;
+}
+
+const BACKDROP_LIGHT_PROFILES = {
+  bright: {
+    hemiSky: new THREE.Color('#f4f7fc'),
+    hemiGround: new THREE.Color('#4a5260'),
+    hemiIntensity: 0.78,
+    keyColor: new THREE.Color('#ffffff'),
+    keyIntensity: 1.24,
+    fillColor: new THREE.Color('#e9f0fa'),
+    fillIntensity: 1.08,
+    exposure: 1.04,
+  },
+  track: {
+    hemiSky: new THREE.Color('#dce6f5'),
+    hemiGround: new THREE.Color('#1a1e26'),
+    hemiIntensity: 0.44,
+    keyColor: new THREE.Color('#fffcf7'),
+    keyIntensity: 1.02,
+    fillColor: new THREE.Color('#d7e2f5'),
+    fillIntensity: 0.82,
+    exposure: 0.92,
+  },
+  neutral: {
+    hemiSky: new THREE.Color('#e2e9f5'),
+    hemiGround: new THREE.Color('#1d2129'),
+    hemiIntensity: 0.46,
+    keyColor: new THREE.Color('#fffdf9'),
+    keyIntensity: 1.05,
+    fillColor: new THREE.Color('#dfe8f7'),
+    fillIntensity: 0.85,
+    exposure: 0.94,
+  },
+} as const;
+
+function ViewerBackdropLighting({
+  backdropId,
+  showPhotoBackdrop,
+  reducedMotion,
+}: {
+  backdropId: StageBackdropId;
+  showPhotoBackdrop: boolean;
+  reducedMotion: boolean;
+}) {
+  const { gl } = useThree();
+  const hemiRef = useRef<THREE.HemisphereLight | null>(null);
+  const keyRef = useRef<THREE.DirectionalLight | null>(null);
+  const fillRef = useRef<THREE.DirectionalLight | null>(null);
+
+  const target = !showPhotoBackdrop
+    ? BACKDROP_LIGHT_PROFILES.neutral
+    : backdropId === 'bright-studio'
+      ? BACKDROP_LIGHT_PROFILES.bright
+      : BACKDROP_LIGHT_PROFILES.track;
+
+  useEffect(() => {
+    if (!reducedMotion) return;
+    if (hemiRef.current) {
+      hemiRef.current.color.copy(target.hemiSky);
+      hemiRef.current.groundColor.copy(target.hemiGround);
+      hemiRef.current.intensity = target.hemiIntensity;
+    }
+    if (keyRef.current) {
+      keyRef.current.color.copy(target.keyColor);
+      keyRef.current.intensity = target.keyIntensity;
+    }
+    if (fillRef.current) {
+      fillRef.current.color.copy(target.fillColor);
+      fillRef.current.intensity = target.fillIntensity;
+    }
+    gl.toneMappingExposure = target.exposure;
+  }, [gl, reducedMotion, target]);
+
+  useFrame((_, delta) => {
+    if (reducedMotion) return;
+    const t = Math.min(1, delta * 8);
+    if (hemiRef.current) {
+      hemiRef.current.color.lerp(target.hemiSky, t);
+      hemiRef.current.groundColor.lerp(target.hemiGround, t);
+      hemiRef.current.intensity += (target.hemiIntensity - hemiRef.current.intensity) * t;
+    }
+    if (keyRef.current) {
+      keyRef.current.color.lerp(target.keyColor, t);
+      keyRef.current.intensity += (target.keyIntensity - keyRef.current.intensity) * t;
+    }
+    if (fillRef.current) {
+      fillRef.current.color.lerp(target.fillColor, t);
+      fillRef.current.intensity += (target.fillIntensity - fillRef.current.intensity) * t;
+    }
+    gl.toneMappingExposure += (target.exposure - gl.toneMappingExposure) * t;
+  });
+
+  return (
+    <>
+      <hemisphereLight
+        ref={hemiRef}
+        args={['#e2e9f5', '#1d2129', target.hemiIntensity]}
+      />
+      <directionalLight
+        ref={keyRef}
+        position={[5.5, 8.5, 5.5]}
+        intensity={target.keyIntensity}
+        color="#fffdf9"
+        castShadow
+        shadow-mapSize-width={1024}
+        shadow-mapSize-height={1024}
+        shadow-camera-near={1}
+        shadow-camera-far={25}
+        shadow-camera-left={-5}
+        shadow-camera-right={5}
+        shadow-camera-top={5}
+        shadow-camera-bottom={-5}
+        shadow-bias={-0.0004}
+        shadow-normalBias={0.02}
+      />
+      <directionalLight
+        ref={fillRef}
+        position={[-5.5, 4.8, -6.5]}
+        intensity={target.fillIntensity}
+        color="#dfe8f7"
+      />
+    </>
+  );
+}
+
+function FirstFrameDetector({
+  active,
+  onFirstFrame,
+}: {
+  active: boolean;
+  onFirstFrame: () => void;
+}) {
+  const firedRef = useRef(false);
+  useEffect(() => {
+    if (!active) {
+      firedRef.current = false;
+    }
+  }, [active]);
+
+  useFrame(() => {
+    if (!active || firedRef.current) return;
+    firedRef.current = true;
+    onFirstFrame();
+  });
+
   return null;
 }
 
@@ -260,32 +439,58 @@ function HotspotDetailCard({
 
 /**
  * Strictly rendered OUTSIDE <Canvas> so Drei useProgress unmount never warns in React 19.
+ * Holds fallback still photo cleanly until the first 3D frame is rendered, then fades out.
  */
-function LoadingProgressOverlay({ visible, title }: { visible: boolean; title: string }) {
+function LoadingProgressOverlay({
+  visible,
+  title,
+  fallbackImageUrl,
+  reducedMotion,
+}: {
+  visible: boolean;
+  title: string;
+  fallbackImageUrl?: string;
+  reducedMotion: boolean;
+}) {
   const { active, progress } = useProgress();
   const isShowing = visible || active;
-  if (!isShowing) return null;
-
   const pct = Math.min(100, Math.max(0, Math.round(progress)));
 
   return (
     <div
-      role="status"
-      aria-live="polite"
-      className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center bg-obsidian/88 px-6 text-center backdrop-blur-sm"
+      role={isShowing ? 'status' : undefined}
+      aria-live={isShowing ? 'polite' : undefined}
+      aria-hidden={!isShowing}
+      data-testid="showroom-placeholder-hold"
+      data-ready={isShowing ? 'false' : 'true'}
+      className={`pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-end bg-[#08090B] ${
+        reducedMotion ? '' : 'transition-opacity duration-300 ease-out'
+      } ${isShowing ? 'opacity-100' : 'opacity-0'}`}
     >
-      <div className="w-full max-w-xs">
+      {fallbackImageUrl && (
+        <img
+          src={fallbackImageUrl}
+          alt=""
+          aria-hidden="true"
+          className="absolute inset-0 h-full w-full object-contain object-center"
+        />
+      )}
+      <div
+        aria-hidden="true"
+        className="absolute inset-0 bg-gradient-to-t from-[#08090B]/90 via-[#08090B]/25 to-transparent"
+      />
+      <div className="relative z-10 mb-6 w-full max-w-xs rounded-[6px] border border-white/14 bg-[#0D0F13]/84 px-4 py-3 text-center backdrop-blur-md">
         <div className="flex items-center justify-between gap-2 text-[11px] font-semibold tracking-[0.16em] text-titanium uppercase">
           <span className="truncate">Đang tải {title}</span>
           <span className="font-mono-tabular shrink-0 text-racing-red">{pct}%</span>
         </div>
-        <div className="mt-3 h-1 w-full overflow-hidden rounded-full bg-white/10">
+        <div className="mt-2.5 h-1 w-full overflow-hidden rounded-full bg-white/10">
           <div
             className="h-full w-full origin-left rounded-full bg-gradient-to-r from-racing-red to-platinum transition-transform duration-200"
             style={{ transform: `scaleX(${Math.max(pct / 100, 0.06)})` }}
           />
         </div>
-        <p className="mt-3 text-[11px] text-[#727780]">
+        <p className="mt-2 text-[11px] text-[#BFC3C9]">
           Đang giải mã hình học & vật liệu PBR chuẩn showroom...
         </p>
       </div>
@@ -309,21 +514,30 @@ export function Porsche3DViewer({
   defaultBackdropId = DEFAULT_DETAIL_BACKDROP_ID,
   onBackdropChange,
   enableBackdrop = true,
+  initialOverviewCamera,
+  externalFocusRequest = null,
+  externalDoorsRequest = null,
+  externalSwatchRequest = null,
 }: Porsche3DViewerProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const pinRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const lastHotspotTriggerRef = useRef<HTMLButtonElement | null>(null);
   const savedAutoRotateRef = useRef<boolean | null>(null);
+  const lastAppliedDoorsSeqRef = useRef<number | null>(null);
+  const lastAppliedSwatchSeqRef = useRef<number | null>(null);
+  const prevModelUrlRef = useRef<string>(modelUrl);
   const [canvasEl, setCanvasEl] = useState<HTMLCanvasElement | null>(null);
   const [internalBackdropId, setInternalBackdropId] = useState<StageBackdropId>(defaultBackdropId);
   const [hasActiveBackdropImage, setHasActiveBackdropImage] = useState<boolean>(false);
   const [activePresetId, setActivePresetId] = useState<PorscheCameraPresetId>('overview');
   const [activeHotspotId, setActiveHotspotId] = useState<string | null>(null);
+  const [externalFocus, setExternalFocus] = useState<ExternalCameraFocusRequest | null>(null);
   const [restoreCounter, setRestoreCounter] = useState<number>(0);
   const [autoRotate, setAutoRotate] = useState<boolean>(initialAutoRotate);
   const [resetCounter, setResetCounter] = useState<number>(0);
   const [activeSwatch, setActiveSwatch] = useState<StudioSwatch>(swatches[0] ?? STUDIO_SWATCHES[0]);
   const [readyModel, setReadyModel] = useState<{ url: string; supportsDoors: boolean } | null>(null);
+  const [firstFrameModelUrl, setFirstFrameModelUrl] = useState<string | null>(null);
   const [doorsOpen, setDoorsOpen] = useState(false);
   const [modelFailed, setModelFailed] = useState<boolean>(false);
   const [contextLost, setContextLost] = useState<boolean>(false);
@@ -335,6 +549,7 @@ export function Porsche3DViewer({
     () => false,
   );
   const modelReady = readyModel?.url === modelUrl;
+  const firstFrameRendered = modelReady && firstFrameModelUrl === modelUrl;
   const canToggleDoors = modelReady && readyModel.supportsDoors && !contextLost;
   const activeBackdropId = backdropId ?? internalBackdropId;
   const activeScene = getStageBackdropById(activeBackdropId);
@@ -352,8 +567,16 @@ export function Porsche3DViewer({
             target: activeHotspot.cameraTarget,
             fov: activeHotspot.cameraFov,
           }
-        : null,
-    [activeHotspot],
+        : externalFocus
+          ? {
+              id: externalFocus.id,
+              position: externalFocus.position,
+              target: externalFocus.target,
+              fov: externalFocus.fov ?? 38,
+              seq: externalFocus.seq,
+            }
+          : null,
+    [activeHotspot, externalFocus],
   );
 
   const handleBackdropChange = useCallback(
@@ -377,15 +600,49 @@ export function Porsche3DViewer({
     typeof document !== 'undefined' && Boolean(document.fullscreenEnabled);
 
   useEffect(() => {
-    setModelFailed(false);
-    setDoorsOpen(false);
+    const modelChanged = prevModelUrlRef.current !== modelUrl;
+    prevModelUrlRef.current = modelUrl;
+    if (modelChanged) {
+      setModelFailed(false);
+      setFirstFrameModelUrl(null);
+      setDoorsOpen(false);
+      setActiveHotspotId(null);
+      setExternalFocus(null);
+      savedAutoRotateRef.current = null;
+      setActiveSwatch(swatches[0] ?? STUDIO_SWATCHES[0]);
+      return;
+    }
+    setActiveSwatch((prev) => swatches.find((s) => s.id === prev.id) ?? swatches[0] ?? STUDIO_SWATCHES[0]);
+  }, [modelUrl, swatches]);
+
+  useEffect(() => {
+    if (!externalFocusRequest) return;
     setActiveHotspotId(null);
     savedAutoRotateRef.current = null;
-    setActiveSwatch(swatches[0] ?? STUDIO_SWATCHES[0]);
-  }, [modelUrl, swatches]);
+    setAutoRotate(false);
+    setExternalFocus(externalFocusRequest);
+  }, [externalFocusRequest]);
+
+  useEffect(() => {
+    if (!externalDoorsRequest || !modelReady || !readyModel?.supportsDoors) return;
+    if (lastAppliedDoorsSeqRef.current === externalDoorsRequest.seq) return;
+    lastAppliedDoorsSeqRef.current = externalDoorsRequest.seq;
+    setDoorsOpen(externalDoorsRequest.open);
+  }, [externalDoorsRequest, modelReady, readyModel]);
+
+  useEffect(() => {
+    if (!externalSwatchRequest) return;
+    if (lastAppliedSwatchSeqRef.current === externalSwatchRequest.seq) return;
+    lastAppliedSwatchSeqRef.current = externalSwatchRequest.seq;
+    const match = swatches.find((s) => s.id === externalSwatchRequest.swatchId);
+    if (match) {
+      setActiveSwatch(match);
+    }
+  }, [externalSwatchRequest, swatches]);
 
   const closeHotspot = useCallback((restoreFocus = false) => {
     setActiveHotspotId(null);
+    setExternalFocus(null);
     setRestoreCounter((c) => c + 1);
     if (savedAutoRotateRef.current !== null) {
       setAutoRotate(savedAutoRotateRef.current);
@@ -406,6 +663,7 @@ export function Porsche3DViewer({
         closeHotspot(Boolean(triggerEl));
         return;
       }
+      setExternalFocus(null);
       if (activeHotspotId === null) {
         savedAutoRotateRef.current = autoRotate;
         if (autoRotate) setAutoRotate(false);
@@ -456,6 +714,7 @@ export function Porsche3DViewer({
 
   const handleResetView = useCallback(() => {
     setActiveHotspotId(null);
+    setExternalFocus(null);
     savedAutoRotateRef.current = null;
     setActivePresetId('overview');
     setResetCounter((count) => count + 1);
@@ -472,6 +731,7 @@ export function Porsche3DViewer({
     setModelFailed(false);
     setContextLost(false);
     setReadyModel(null);
+    setFirstFrameModelUrl(null);
     setRemountKey((k) => k + 1);
   }, []);
 
@@ -682,7 +942,11 @@ export function Porsche3DViewer({
                         className={`h-5 w-5 rounded-full border ${
                           selected ? 'border-white' : 'border-white/30'
                         }`}
-                        style={{ backgroundColor: swatch.previewHex }}
+                        style={{
+                          background: swatch.secondaryPreviewHex
+                            ? `linear-gradient(135deg, ${swatch.previewHex} 50%, ${swatch.secondaryPreviewHex} 50%)`
+                            : swatch.previewHex,
+                        }}
                       />
                     </motion.button>
                   );
@@ -717,6 +981,7 @@ export function Porsche3DViewer({
                     aria-pressed={active}
                     onClick={() => {
                       setActiveHotspotId(null);
+                      setExternalFocus(null);
                       savedAutoRotateRef.current = null;
                       setActivePresetId(preset.id);
                       setAutoRotate(false);
@@ -777,25 +1042,12 @@ export function Porsche3DViewer({
               </>
             )}
 
-          {/* Neutral Automotive Studio Lighting Rig */}
-          <hemisphereLight args={['#e2e9f5', '#1d2129', 0.46]} />
-          <directionalLight
-            position={[5.5, 8.5, 5.5]}
-            intensity={1.05}
-            color="#fffdf9"
-            castShadow
-            shadow-mapSize-width={1024}
-            shadow-mapSize-height={1024}
-            shadow-camera-near={1}
-            shadow-camera-far={25}
-            shadow-camera-left={-5}
-            shadow-camera-right={5}
-            shadow-camera-top={5}
-            shadow-camera-bottom={-5}
-            shadow-bias={-0.0004}
-            shadow-normalBias={0.02}
+          {/* Synced Automotive Studio Lighting Rig (track-garage ↔ bright-studio) */}
+          <ViewerBackdropLighting
+            backdropId={activeBackdropId}
+            showPhotoBackdrop={showPhotoBackdrop}
+            reducedMotion={reducedMotion}
           />
-          <directionalLight position={[-5.5, 4.8, -6.5]} intensity={0.85} color="#dfe8f7" />
 
           {/* Neutral Studio Environment Softboxes (zero red/pink cast onto body paint) */}
           <Environment resolution={256} frames={1}>
@@ -876,6 +1128,8 @@ export function Porsche3DViewer({
                 materialMappings={materialMappings}
                 paintHex={activeSwatch.hex}
                 paintFinish={activeSwatch.finish}
+                secondaryPaintHex={activeSwatch.secondaryHex ?? null}
+                secondaryPaintFinish={activeSwatch.secondaryFinish ?? activeSwatch.finish}
                 reducedMotion={reducedMotion}
                 doorsOpen={doorsOpen && modelReady}
                 onLoaded={handleModelLoaded}
@@ -883,9 +1137,15 @@ export function Porsche3DViewer({
             </Suspense>
           </ViewerErrorBoundary>
 
+          <FirstFrameDetector
+            active={modelReady && !firstFrameRendered}
+            onFirstFrame={() => setFirstFrameModelUrl(modelUrl)}
+          />
+
           <CameraRig
             activePresetId={activePresetId}
             focusTarget={cameraFocusTarget}
+            initialOverviewCamera={initialOverviewCamera}
             restoreCounter={restoreCounter}
             autoRotate={autoRotate}
             resetCounter={resetCounter}
@@ -946,8 +1206,13 @@ export function Porsche3DViewer({
           </div>
         )}
 
-        {/* Real-time Asset Loading Progress Bar (strictly OUTSIDE <Canvas>) */}
-        <LoadingProgressOverlay visible={!modelReady && !contextLost} title={title} />
+        {/* Real-time Asset Loading Progress + Placeholder Hold (strictly OUTSIDE <Canvas>) */}
+        <LoadingProgressOverlay
+          visible={!firstFrameRendered && !contextLost}
+          title={title}
+          fallbackImageUrl={fallbackImageUrl}
+          reducedMotion={reducedMotion}
+        />
 
         {/* WebGL Context Lost Recovery Overlay */}
         {contextLost && (

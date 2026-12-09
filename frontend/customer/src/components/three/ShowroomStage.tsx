@@ -1,7 +1,7 @@
 'use client';
 
-import { Component, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
-import { Canvas, useThree } from '@react-three/fiber';
+import { Component, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { ContactShadows, Environment, Lightformer, useProgress } from '@react-three/drei';
 import { AnimatePresence, motion } from 'motion/react';
 import * as THREE from 'three';
@@ -67,18 +67,123 @@ class ModelErrorBoundary extends Component<
 }
 
 function StudioRendererSync({
-  exposure,
   transparentBg,
 }: {
-  exposure: number;
   transparentBg: boolean;
 }) {
   const { gl } = useThree();
   useEffect(() => {
-    gl.toneMappingExposure = exposure;
     gl.setClearColor(0x000000, transparentBg ? 0 : 1);
-  }, [gl, exposure, transparentBg]);
+  }, [gl, transparentBg]);
   return null;
+}
+
+const STAGE_LIGHT_PROFILES = {
+  bright: {
+    hemiSky: new THREE.Color('#f7f9fc'),
+    hemiGround: new THREE.Color('#48505c'),
+    hemiIntensity: 0.78,
+    keyColor: new THREE.Color('#ffffff'),
+    keyIntensity: 1.28,
+    fillColor: new THREE.Color('#e9f0fa'),
+    fillIntensity: 0.96,
+    exposure: 1.04,
+  },
+  track: {
+    hemiSky: new THREE.Color('#dce4f2'),
+    hemiGround: new THREE.Color('#1a1e26'),
+    hemiIntensity: 0.44,
+    keyColor: new THREE.Color('#fffdf9'),
+    keyIntensity: 0.98,
+    fillColor: new THREE.Color('#dfe8f7'),
+    fillIntensity: 0.88,
+    exposure: 0.92,
+  },
+} as const;
+
+function StageBackdropLighting({
+  backdropId,
+  showPhotoBackdrop,
+  isNightMode,
+  quality,
+  reducedMotion,
+}: {
+  backdropId: StageBackdropId;
+  showPhotoBackdrop: boolean;
+  isNightMode: boolean;
+  quality: QualityTier;
+  reducedMotion: boolean;
+}) {
+  const { gl } = useThree();
+  const hemiRef = useRef<THREE.HemisphereLight | null>(null);
+  const keyRef = useRef<THREE.DirectionalLight | null>(null);
+  const fillRef = useRef<THREE.DirectionalLight | null>(null);
+
+  const isBright = showPhotoBackdrop ? backdropId === 'bright-studio' : !isNightMode;
+  const target = isBright ? STAGE_LIGHT_PROFILES.bright : STAGE_LIGHT_PROFILES.track;
+
+  useEffect(() => {
+    if (!reducedMotion) return;
+    if (hemiRef.current) {
+      hemiRef.current.color.copy(target.hemiSky);
+      hemiRef.current.groundColor.copy(target.hemiGround);
+      hemiRef.current.intensity = target.hemiIntensity;
+    }
+    if (keyRef.current) {
+      keyRef.current.color.copy(target.keyColor);
+      keyRef.current.intensity = target.keyIntensity;
+    }
+    if (fillRef.current) {
+      fillRef.current.color.copy(target.fillColor);
+      fillRef.current.intensity = target.fillIntensity;
+    }
+    gl.toneMappingExposure = target.exposure;
+  }, [gl, reducedMotion, target]);
+
+  useFrame((_, delta) => {
+    if (reducedMotion) return;
+    const t = Math.min(1, delta * 8);
+    if (hemiRef.current) {
+      hemiRef.current.color.lerp(target.hemiSky, t);
+      hemiRef.current.groundColor.lerp(target.hemiGround, t);
+      hemiRef.current.intensity += (target.hemiIntensity - hemiRef.current.intensity) * t;
+    }
+    if (keyRef.current) {
+      keyRef.current.color.lerp(target.keyColor, t);
+      keyRef.current.intensity += (target.keyIntensity - keyRef.current.intensity) * t;
+    }
+    if (fillRef.current) {
+      fillRef.current.color.lerp(target.fillColor, t);
+      fillRef.current.intensity += (target.fillIntensity - fillRef.current.intensity) * t;
+    }
+    gl.toneMappingExposure += (target.exposure - gl.toneMappingExposure) * t;
+  });
+
+  return (
+    <>
+      <hemisphereLight
+        ref={hemiRef}
+        args={['#dce4f2', '#1a1e26', target.hemiIntensity]}
+      />
+      <directionalLight
+        ref={keyRef}
+        position={[5.5, 8.5, 5.5]}
+        intensity={target.keyIntensity}
+        color="#fffdf9"
+        castShadow={quality !== 'Low'}
+        shadow-mapSize-width={1024}
+        shadow-mapSize-height={1024}
+        shadow-bias={-0.0004}
+        shadow-normalBias={0.02}
+      />
+      <directionalLight
+        ref={fillRef}
+        position={[-5.5, 4.8, -6.5]}
+        intensity={target.fillIntensity}
+        color="#dfe8f7"
+      />
+    </>
+  );
 }
 
 /**
@@ -264,7 +369,7 @@ export function ShowroomStage({
             setCanvasEl(gl.domElement);
           }}
         >
-          <StudioRendererSync exposure={exposure} transparentBg={showPhotoBackdrop} />
+          <StudioRendererSync transparentBg={showPhotoBackdrop} />
           {!showPhotoBackdrop && (
             <>
               <color attach="background" args={[bgColor]} />
@@ -272,36 +377,21 @@ export function ShowroomStage({
             </>
           )}
 
-        {/* Neutral Studio Sky-to-Floor Fill so white creases and dark matte curves both read clearly */}
-        <hemisphereLight
-          args={[
-            isNightMode ? '#dce4f2' : '#f7f9fc',
-            isNightMode ? '#1c2028' : '#383d46',
-            isNightMode ? 0.44 : 0.72,
-          ]}
-        />
-        <directionalLight
-          position={[5.5, 8.5, 5.5]}
-          intensity={isNightMode ? 0.95 : 1.25}
-          color="#fffdf9"
-          castShadow={quality !== 'Low'}
-          shadow-mapSize-width={1024}
-          shadow-mapSize-height={1024}
-          shadow-bias={-0.0004}
-          shadow-normalBias={0.02}
-        />
-        <directionalLight
-          position={[-5.5, 4.8, -6.5]}
-          intensity={isNightMode ? 0.88 : 0.56}
-          color={isNightMode ? '#dfe8f7' : '#eef2f8'}
+        {/* Synced Studio Sky-to-Floor Fill interpolating seamlessly with Track Garage ↔ Bright Studio */}
+        <StageBackdropLighting
+          backdropId={backdropId}
+          showPhotoBackdrop={showPhotoBackdrop}
+          isNightMode={isNightMode}
+          quality={quality}
+          reducedMotion={reducedMotion}
         />
 
-        {/* Neutral Automotive Studio Softbox Rig (zero crimson/pink color cast on Silver, White, Cobalt, or Obsidian) */}
-        <Environment key={`${isNightMode ? 'night' : 'day'}-${envResolution}`} resolution={envResolution} frames={1}>
+        {/* Neutral Automotive Studio Softbox Rig (stable key prevents flicker during backdrop transitions) */}
+        <Environment key={`env-${envResolution}`} resolution={envResolution} frames={1}>
           {/* Broad overhead studio softbox defining hood, roof, and shoulder creases gently */}
           <Lightformer
             form="rect"
-            intensity={isNightMode ? 1.55 : 2.05}
+            intensity={1.75}
             position={[0, 6.8, 0.5]}
             rotation={[Math.PI / 2, 0, 0]}
             scale={[12, 5.5, 1]}
@@ -310,7 +400,7 @@ export function ShowroomStage({
           {/* Long side strip softbox (front-right) for clean unbroken horizon line across fenders & door */}
           <Lightformer
             form="rect"
-            intensity={isNightMode ? 1.15 : 1.45}
+            intensity={1.28}
             position={[8.5, 2.2, 2.5]}
             rotation={[0, -Math.PI / 2.2, 0]}
             scale={[14, 1.8, 1]}
@@ -319,25 +409,25 @@ export function ShowroomStage({
           {/* Balanced opposite side softbox (left) */}
           <Lightformer
             form="rect"
-            intensity={isNightMode ? 0.95 : 1.3}
+            intensity={1.1}
             position={[-8.5, 2.4, -1.5]}
             rotation={[0, Math.PI / 2.2, 0]}
             scale={[14, 2.2, 1]}
             color="#f1f4f8"
           />
-          {/* Neutral cyclorama rear rim strip (carves dark car rear haunches cleanly in Night Mode without red color bleed) */}
+          {/* Neutral cyclorama rear rim strip (carves dark car rear haunches cleanly without red color bleed) */}
           <Lightformer
             form="rect"
-            intensity={isNightMode ? 1.45 : 1.2}
+            intensity={1.35}
             position={[0, 2.6, -8.5]}
             rotation={[0, 0, 0]}
             scale={[14, 2.2, 1]}
-            color={isNightMode ? '#dde5f2' : '#f4f6f9'}
+            color="#e3eaf4"
           />
           {/* Soft low front apron fill */}
           <Lightformer
             form="rect"
-            intensity={isNightMode ? 0.78 : 1.05}
+            intensity={0.9}
             position={[0, 1.4, 8.5]}
             rotation={[0, Math.PI, 0]}
             scale={[10, 1.6, 1]}
@@ -346,7 +436,7 @@ export function ShowroomStage({
           {/* Ambient studio dome bounce to prevent harsh pure-black reflection gaps */}
           <Lightformer
             form="ring"
-            intensity={isNightMode ? 0.28 : 0.46}
+            intensity={0.35}
             position={[0, 5.2, 0]}
             rotation={[Math.PI / 2, 0, 0]}
             scale={16}
@@ -422,7 +512,11 @@ export function ShowroomStage({
               <span
                 aria-hidden="true"
                 className="h-3.5 w-3.5 shrink-0 rounded-[3px] border border-white/45 transition-colors duration-300"
-                style={{ backgroundColor: paintTarget.hexColor }}
+                style={{
+                  background: paintTarget.secondaryHexColor
+                    ? `linear-gradient(135deg, ${paintTarget.hexColor} 50%, ${paintTarget.secondaryHexColor} 50%)`
+                    : paintTarget.hexColor,
+                }}
               />
               <div className="min-w-0">
                 <AnimatePresence mode="popLayout" initial={false}>
