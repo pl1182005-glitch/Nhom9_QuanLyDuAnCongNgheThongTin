@@ -2,13 +2,12 @@
 .github/
 .agents/
 .vieforge/
+.runtime/
 .env
 docs/
 frontend/
 poc/
 database/
-backend/legacy/
-backend/tests/
 **/bin/
 **/obj/
 **/node_modules/

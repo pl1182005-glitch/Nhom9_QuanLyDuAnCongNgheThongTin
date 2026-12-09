@@ -1,8 +1,11 @@
+'use client';
+
 import { useEffect, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
 import { AxiosError } from 'axios';
 import { X } from 'lucide-react';
-import { useAuthStore } from '../../stores/authStore';
+import { CustomerDialog } from '../ui/CustomerDialog';
+import styles from '../ui/CustomerJourneys.module.css';
+import { ADMIN_PORTAL_PATH, isAdminPortalUser, useAuthStore } from '../../stores/authStore';
 
 export function AuthModal() {
   const { isAuthModalOpen, authModalTab, closeAuthModal, openAuthModal, login, registerAndLogin } =
@@ -16,17 +19,10 @@ export function AuthModal() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!isAuthModalOpen) {
-      setPassword('');
-      setErrorMsg(null);
-      return;
-    }
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeAuthModal();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isAuthModalOpen, closeAuthModal]);
+    if (isAuthModalOpen) return;
+    setPassword('');
+    setErrorMsg(null);
+  }, [isAuthModalOpen]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -34,11 +30,16 @@ export function AuthModal() {
     setSubmitting(true);
     try {
       if (authModalTab === 'login') {
-        await login(email.trim(), password);
+        const loggedInUser = await login(email.trim(), password);
+        setPassword('');
+        if (isAdminPortalUser(loggedInUser)) {
+          window.location.replace(ADMIN_PORTAL_PATH);
+          return;
+        }
       } else {
         await registerAndLogin(email.trim(), password, fullName.trim(), phoneNumber.trim() || undefined);
+        setPassword('');
       }
-      setPassword('');
     } catch (err) {
       const ax = err as AxiosError<{ detail?: string; title?: string }>;
       setErrorMsg(ax.response?.data?.detail ?? ax.response?.data?.title ?? 'Không thể xác thực tài khoản.');
@@ -47,55 +48,39 @@ export function AuthModal() {
     }
   };
 
+  if (!isAuthModalOpen) return null;
+
   return (
-    <AnimatePresence>
-      {isAuthModalOpen && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-          onClick={closeAuthModal}
-        >
-          <motion.div
-            initial={{ opacity: 0, y: 16, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 16, scale: 0.98 }}
-            transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded border border-[#BFC3C9]/20 bg-[#141518] p-7 shadow-2xl"
-          >
-            <div className="flex items-center justify-between">
+    <CustomerDialog titleId="customer-auth-title" onDismiss={closeAuthModal}>
+      <div className={styles.modalSurface}>
+            <div className={styles.modalHeading}>
               <div>
                 <p className="text-[10px] font-semibold tracking-[0.22em] text-[#D71920] uppercase">
                   AUTO360 ID
                 </p>
-                <h2 className="font-display mt-1 text-xl font-semibold text-[#F5F5F5]">
+                <h2 id="customer-auth-title">
                   {authModalTab === 'login' ? 'Đăng nhập tài khoản' : 'Tạo tài khoản Khách hàng'}
                 </h2>
               </div>
               <button
                 type="button"
                 onClick={closeAuthModal}
-                className="rounded p-1.5 text-[#727780] transition hover:text-[#F5F5F5]"
+                className={styles.close}
                 aria-label="Đóng"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            <div className="mt-5 grid grid-cols-2 gap-1 rounded bg-[#08090B] p-1">
+            <div className="grid grid-cols-2 gap-2" role="group" aria-label="Chọn cách xác thực">
               <button
                 type="button"
                 onClick={() => {
                   setErrorMsg(null);
                   openAuthModal('login');
                 }}
-                className={`rounded py-2 text-xs font-semibold tracking-[0.12em] uppercase transition ${
-                  authModalTab === 'login'
-                    ? 'bg-[#1E2025] text-[#F5F5F5]'
-                    : 'text-[#727780] hover:text-[#BFC3C9]'
-                }`}
+                aria-pressed={authModalTab === 'login'}
+                className={styles.button}
               >
                 Đăng nhập
               </button>
@@ -105,18 +90,15 @@ export function AuthModal() {
                   setErrorMsg(null);
                   openAuthModal('register');
                 }}
-                className={`rounded py-2 text-xs font-semibold tracking-[0.12em] uppercase transition ${
-                  authModalTab === 'register'
-                    ? 'bg-[#1E2025] text-[#F5F5F5]'
-                    : 'text-[#727780] hover:text-[#BFC3C9]'
-                }`}
+                aria-pressed={authModalTab === 'register'}
+                className={styles.button}
               >
                 Đăng ký
               </button>
             </div>
 
             {errorMsg && (
-              <div className="mt-4 rounded border border-[#D71920]/50 bg-[#D71920]/10 px-3.5 py-2.5 text-xs text-[#F5F5F5]">
+              <div role="alert" className="mt-4 rounded border border-[#D71920]/50 bg-[#D71920]/10 px-3.5 py-2.5 text-sm text-[#F5F5F5]">
                 {errorMsg}
               </div>
             )}
@@ -125,11 +107,13 @@ export function AuthModal() {
               {authModalTab === 'register' && (
                 <>
                   <div>
-                    <label className="block text-[11px] tracking-[0.14em] text-[#BFC3C9] uppercase">
+                    <label htmlFor="auth-name" className="block">
                       Họ và tên
                     </label>
                     <input
+                      id="auth-name"
                       type="text"
+                      autoComplete="name"
                       required
                       minLength={2}
                       value={fullName}
@@ -139,11 +123,13 @@ export function AuthModal() {
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] tracking-[0.14em] text-[#BFC3C9] uppercase">
+                    <label htmlFor="auth-phone" className="block">
                       Số điện thoại (tùy chọn)
                     </label>
                     <input
+                      id="auth-phone"
                       type="tel"
+                      autoComplete="tel"
                       value={phoneNumber}
                       onChange={(e) => setPhoneNumber(e.target.value)}
                       placeholder="0909 123 456"
@@ -154,30 +140,37 @@ export function AuthModal() {
               )}
 
               <div>
-                <label className="block text-[11px] tracking-[0.14em] text-[#BFC3C9] uppercase">
+                <label htmlFor="auth-email" className="block">
                   Email
                 </label>
                 <input
+                  id="auth-email"
                   type="email"
+                  autoComplete="email"
+                  data-dialog-focus
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="khachhang1@auto360.local"
+                  placeholder="ten@vidu.vn"
                   className="mt-1.5 w-full rounded border border-[#BFC3C9]/20 bg-[#08090B] px-3.5 py-2.5 text-sm text-[#F5F5F5] outline-none focus:border-[#D71920]"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] tracking-[0.14em] text-[#BFC3C9] uppercase">
+                <label htmlFor="auth-password" className="block">
                   Mật khẩu
                 </label>
                 <input
+                  id="auth-password"
                   type="password"
+                  autoComplete={authModalTab === 'login' ? 'current-password' : 'new-password'}
                   required
-                  minLength={8}
+                  minLength={authModalTab === 'login' ? undefined : 8}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Tối thiểu 8 ký tự (gồm chữ hoa, số, ký tự đặc biệt)"
+                  placeholder={authModalTab === 'login'
+                    ? 'Nhập mật khẩu'
+                    : 'Tối thiểu 8 ký tự (gồm chữ hoa, số, ký tự đặc biệt)'}
                   className="mt-1.5 w-full rounded border border-[#BFC3C9]/20 bg-[#08090B] px-3.5 py-2.5 text-sm text-[#F5F5F5] outline-none focus:border-[#D71920]"
                 />
               </div>
@@ -185,7 +178,7 @@ export function AuthModal() {
               <button
                 type="submit"
                 disabled={submitting}
-                className="mt-2 w-full rounded bg-[#D71920] py-3 text-xs font-semibold tracking-[0.18em] text-[#F5F5F5] uppercase transition hover:bg-[#b8141a] disabled:opacity-50"
+                className={`${styles.button} ${styles.primary} mt-2 w-full`}
               >
                 {submitting
                   ? 'Đang xử lý...'
@@ -194,9 +187,7 @@ export function AuthModal() {
                     : 'Hoàn tất đăng ký'}
               </button>
             </form>
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+      </div>
+    </CustomerDialog>
   );
 }

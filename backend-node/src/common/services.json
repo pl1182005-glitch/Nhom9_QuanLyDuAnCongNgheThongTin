@@ -1,0 +1,89 @@
+{
+  "identity": {
+    "serviceName": "AUTO360.Identity.API",
+    "defaultPort": 5011,
+    "dbKey": "IdentityDb",
+    "dbName": "auto360_identity_db",
+    "userSecretsId": "ec53db66-2525-4b6d-a1fb-2a73f1d0efc3",
+    "dependencies": [],
+    "schemaBaseline": ["20261127121755_InitialIdentityCreate"]
+  },
+  "catalog": {
+    "serviceName": "AUTO360.Catalog.API",
+    "defaultPort": 5012,
+    "dbKey": "CatalogDb",
+    "dbName": "auto360_catalog_db",
+    "userSecretsId": "16dae919-a38d-4db4-8e2e-e10e279b0760",
+    "dependencies": [],
+    "schemaBaseline": ["20261127121813_InitialCatalogCreate"]
+  },
+  "configurator": {
+    "serviceName": "AUTO360.Configurator.API",
+    "defaultPort": 5013,
+    "dbKey": "ConfiguratorDb",
+    "dbName": "auto360_configurator_db",
+    "userSecretsId": "c72a59b1-5edf-454a-abc7-e81d16d17a9d",
+    "dependencies": ["catalog"],
+    "schemaBaseline": ["20261127124652_InitialConfiguratorCreate", "20261127130552_ConfiguratorReviewHardening"]
+  },
+  "inventory": {
+    "serviceName": "AUTO360.Inventory.API",
+    "defaultPort": 5014,
+    "dbKey": "InventoryDb",
+    "dbName": "auto360_inventory_db",
+    "userSecretsId": "b0b65114-ef29-434e-bda4-c5cb090f7896",
+    "dependencies": [],
+    "schemaBaseline": ["20261127140928_InitialInventoryCreate", "20261127143845_InventoryReviewHardening"]
+  },
+  "payment": {
+    "serviceName": "AUTO360.Payment.API",
+    "defaultPort": 5016,
+    "dbKey": "PaymentDb",
+    "dbName": "auto360_payment_db",
+    "userSecretsId": "32ffa080-aeb5-4c9d-9442-8de088f5c29b",
+    "dependencies": [],
+    "schemaBaseline": ["20261127140958_InitialPaymentCreate", "20261127143902_PaymentReviewHardening"]
+  },
+  "sales": {
+    "serviceName": "AUTO360.Sales.API",
+    "defaultPort": 5015,
+    "dbKey": "SalesDb",
+    "dbName": "auto360_sales_db",
+    "userSecretsId": "825a4090-6a5b-4add-93a9-6dab43736c2e",
+    "dependencies": ["catalog", "configurator", "inventory", "payment"],
+    "schemaBaseline": ["20261127141026_InitialSalesCreate", "20261127143917_SalesReviewHardening"]
+  },
+  "appointment": {
+    "serviceName": "AUTO360.Appointment.API",
+    "defaultPort": 5017,
+    "dbKey": "AppointmentDb",
+    "dbName": "auto360_appointment_db",
+    "userSecretsId": "a7e51d20-4c91-4b3e-9a04-7d8b517f0017",
+    "dependencies": ["inventory", "catalog"],
+    "schemaBaseline": ["20261128140000_InitialAppointmentCreate"]
+  },
+  "cms": {
+    "serviceName": "AUTO360.Cms.API",
+    "defaultPort": 5018,
+    "dbKey": "CmsDb",
+    "dbName": "auto360_cms_db",
+    "userSecretsId": "c8e62e31-5da2-4c4f-8b15-8e9c628a0018",
+    "dependencies": [],
+    "schemaBaseline": ["20261128140010_InitialCmsCreate"]
+  },
+  "notification": {
+    "serviceName": "AUTO360.Notification.API",
+    "defaultPort": 5019,
+    "dbKey": "NotificationDb",
+    "dbName": "auto360_notification_db",
+    "userSecretsId": "d9f73f42-6eb3-4d5a-9c26-9fad739b0019",
+    "dependencies": [],
+    "schemaBaseline": ["20261128140020_InitialNotificationCreate"]
+  },
+  "gateway": {
+    "serviceName": "AUTO360.Gateway",
+    "defaultPort": 5000,
+    "userSecretsId": "342ffdb4-881a-4890-87f9-f1173052e065",
+    "dependencies": ["identity", "catalog", "configurator", "inventory", "payment", "sales", "appointment", "cms", "notification"]
+  }
+}

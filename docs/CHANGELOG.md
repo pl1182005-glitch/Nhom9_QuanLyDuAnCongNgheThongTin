@@ -4,6 +4,29 @@ Tất cả các thay đổi đáng chú ý của dự án được ghi nhận t�
 
 ---
 
+## [0.5.0-microservices-phaseD] – 2026-11-27
+
+### Added
+- **3 Business Core Microservices độc lập** kèm Database-per-Service trên SQL Server 2022 và non-root Dockerfiles:
+  - **`AUTO360.Inventory.API`** (`:5014` → `auto360_inventory_db`, 7 bảng, 2 migrations `InitialInventoryCreate` + `InventoryReviewHardening`, DDL `database/scripts/inventory_002_FullSchema_Idempotent.sql`): 3 Showroom (`SR-HCM-Q1` khớp `IdentitySeeder`, `SR-HN-TH`, `SR-DN-HC`), 12 xe VIN, giữ xe concurrency an toàn (`UPDLOCK, READPAST`, `RowVersion`, `UX_VehicleReservations_ActiveVehicle`, `UX_VehicleReservations_ActiveOrder`), `InventoryReservationExpirationBackgroundService`, consumer `OrderConfirmedInventoryHandler` & `OrderCancelledInventoryCompensationHandler`.
+  - **`AUTO360.Payment.API`** (`:5016` → `auto360_payment_db`, 5 bảng, 2 migrations `InitialPaymentCreate` + `PaymentReviewHardening`, DDL `database/scripts/payment_002_FullSchema_Idempotent.sql`): Sandbox Deposit có bảo vệ `Idempotency-Key` theo `(CustomerId, IdempotencyKey)` + `RequestHash` SHA-256, `UX_Payments_SucceededOrder` chống thu cọc 2 lần, hoàn tiền RBAC (`payment.refund`) + Branch Scoping theo `ShowroomId`, Outbox `PaymentSucceededV1` / `PaymentFailedV1` / `PaymentRefundedV1`.
+  - **`AUTO360.Sales.API`** (`:5015` → `auto360_sales_db`, 9 bảng, 2 migrations `InitialSalesCreate` + `SalesReviewHardening`, DDL `database/scripts/sales_002_FullSchema_Idempotent.sql`): Báo giá khóa giá 7 ngày (`Quotations`), Đơn hàng (`Orders`, `OrderStateMachine`, `OrderStatusHistories`), **Order & Deposit Saga Orchestrator** (`OrderSagaStates`, tự động bù trừ hủy đơn & giải phóng VIN khi thanh toán thất bại/hết hạn), Branch Scoping và 4 Idempotent Saga Consumers (`PaymentSucceededV1`, `PaymentFailedV1`, `PaymentRefundedV1`, `VehicleReservationExpiredV1`).
+- **S2S HMAC Internal Service Auth** trong `AUTO360.BuildingBlocks.Security` (`InternalServiceTokenProvider`, `InternalServiceAuthDelegatingHandler`, `[RequireInternalService]`) bảo vệ các endpoint nội bộ giữa `Sales.API` ↔ `Inventory.API` / `Payment.API`.
+- Cập nhật **`AUTO360.Gateway`** (bổ sung route Showroom/Availability công khai, ẩn hoàn toàn route nội bộ `/payments/deposit` và `/inventory/reservations*`, thêm rate limiter `gateway-checkout`), **`docker-compose.yml`** (profile `business`/`extended`), **`.env.example`** và **Startup Manager** (`scripts/startup/*`) cho đủ 7 backend services & 6 DBs.
+- Giao diện **Customer Portal Checkout & Orders** (`frontend/customer/`): `CheckoutDrawerModal.tsx` tích hợp vào `ConfiguratorPage.tsx` và trang `OrdersPage.tsx` (`/orders`) kèm Order Timeline, Saga Telemetry, thanh toán Sandbox có `Idempotency-Key` bền vững theo `sessionStorage` và nút demo Saga Compensation.
+- Mở rộng `AUTO360.Microservices.Tests` từ 17 lên **29/29 tests PASSED**.
+
+### Fixed (Phase D Independent Code Review Hardening — 9/9 Critical & 8/8 Important)
+- Chặn hoàn toàn việc gọi trực tiếp từ khách hàng vào `/api/v1/payments/deposit` và `/api/v1/inventory/reservations*` ở cả Gateway (`404`) lẫn service (`403 INTERNAL_SERVICE_ONLY`), bổ sung kiểm tra `CustomerId` & `DepositAmount` trong Saga consumers.
+- Kiểm tra chặt `ModelSlug`/`CarVariantId` khi đặt `PreferredInventoryVehicleId` và bỏ ghi đè `CarVariantId` lên dữ liệu kho; giới hạn TTL giữ xe tối đa 60 phút.
+- Khắc phục race concurrency Saga: thêm `UX_Payments_SucceededOrder`, `UX_VehicleReservations_ActiveOrder`, đảo thứ tự commit `Cancelled` + Outbox trước khi gọi giải phóng VIN, lưu `DepositIdempotencyKey` cho idempotent retry trên `POST /orders/{id}/deposit`.
+- Bổ sung `InventoryReservationExpirationBackgroundService`, kiểm tra hết hạn giữ VIN trước khi thu cọc/confirm, và đăng ký đầy đủ `OrderConfirmedInventoryHandler` & `PaymentRefundedSagaHandler`.
+- Bổ sung `ShowroomId` & Branch Scoping cho `Payment.API`, phân quyền RBAC riêng theo từng transition trong `SalesService.UpdateOrderStatusAsync`, và khóa `AllowSandboxSimulation` tắt mặc định ngoài Development.
+- Re-evaluate giá live từ `Configurator.API` khi tạo báo giá/đơn từ `ShareCode`, đồng bộ độ dài `ShowroomCodeSnapshot(40)` + `decimal(19,2)` + `.AsSplitQuery()` + các index truy vấn còn thiếu.
+- Khắc phục stale `shareCode` trên `ConfiguratorPage.tsx`, cô lập & dọn cache React Query theo `userId` khi đăng xuất/đổi tài khoản, lưu bền `Idempotency-Key` trong `sessionStorage` và hoàn thiện error/retry/ARIA trên `CheckoutDrawerModal` & `OrdersPage`.
+
+---
+
 ## [0.4.0-microservices-phaseC] – 2026-11-27
 
 ### Added

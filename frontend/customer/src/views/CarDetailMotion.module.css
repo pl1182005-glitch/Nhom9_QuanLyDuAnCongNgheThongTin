@@ -1,0 +1,361 @@
+.galleryMedia {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.galleryImgBase,
+.galleryImgIncoming {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  animation: none !important;
+}
+
+.galleryImgBase {
+  z-index: 1;
+}
+
+.galleryImgIncoming {
+  z-index: 2;
+  will-change: opacity, transform;
+  backface-visibility: hidden;
+  animation: gallery-angle-enter 320ms var(--race-motion, cubic-bezier(.18, .76, .18, 1)) both !important;
+}
+
+.galleryZoomLayer {
+  z-index: 3;
+}
+
+.lightboxStage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: min(66dvh, 38rem);
+  overflow: hidden;
+  border: 1px solid var(--vehicle-edge, #3b3c3f);
+  border-radius: .4rem;
+  background: #101112;
+}
+
+.lightboxImgBase,
+.lightboxImgIncoming {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  object-fit: contain;
+}
+
+.lightboxImgBase {
+  z-index: 1;
+}
+
+.lightboxImgIncoming {
+  z-index: 2;
+  will-change: opacity, transform;
+  backface-visibility: hidden;
+  animation: gallery-angle-enter 300ms var(--race-motion, cubic-bezier(.18, .76, .18, 1)) both;
+}
+
+.previewButton {
+  transition:
+    border-color 220ms var(--race-motion, cubic-bezier(.18, .76, .18, 1)),
+    background-color 220ms var(--race-motion, cubic-bezier(.18, .76, .18, 1)),
+    transform 180ms var(--race-motion, cubic-bezier(.18, .76, .18, 1));
+}
+
+.previewButton img {
+  opacity: .78;
+  transition:
+    opacity 220ms var(--race-motion, cubic-bezier(.18, .76, .18, 1)),
+    transform 280ms var(--race-motion, cubic-bezier(.18, .76, .18, 1));
+}
+
+.previewButton span {
+  transition: color 200ms var(--race-motion, cubic-bezier(.18, .76, .18, 1));
+}
+
+.previewButton:hover img,
+.previewButton[aria-pressed='true'] img {
+  opacity: 1;
+  transform: scale(1.03);
+}
+
+.previewButton[aria-pressed='true'] {
+  background-color: #2b181c;
+}
+
+.previewButton[aria-pressed='true'] span {
+  color: var(--vehicle-text, #f7f7f7);
+}
+
+.previewButton:active {
+  transform: scale(.985);
+}
+
+.galleryDialogMotion[open] {
+  will-change: opacity, transform;
+  animation: lightbox-enter 240ms var(--race-motion, cubic-bezier(.18, .76, .18, 1)) both;
+}
+
+.galleryDialogMotion[open]::backdrop {
+  animation: lightbox-backdrop-enter 220ms var(--race-motion, cubic-bezier(.18, .76, .18, 1)) both;
+}
+
+.galleryDialogMotion[open][data-closing='true'] {
+  pointer-events: none;
+  animation: lightbox-exit 220ms var(--race-motion, cubic-bezier(.18, .76, .18, 1)) both;
+}
+
+.galleryDialogMotion[open][data-closing='true']::backdrop {
+  animation: lightbox-backdrop-exit 220ms var(--race-motion, cubic-bezier(.18, .76, .18, 1)) both;
+}
+
+.showcaseStage {
+  position: relative;
+  overflow: clip;
+}
+
+.viewPanel {
+  width: 100%;
+  transition: opacity 220ms var(--race-motion, cubic-bezier(.18, .76, .18, 1)),
+    transform 220ms var(--race-motion, cubic-bezier(.18, .76, .18, 1));
+}
+
+.viewPanel[data-active='true'] {
+  position: relative;
+  z-index: 1;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateY(0) scale(1);
+}
+
+.viewPanel[data-active='true'][data-animate='true'] {
+  animation: view-panel-enter 240ms var(--race-motion, cubic-bezier(.18, .76, .18, 1)) both;
+}
+
+.viewPanel[data-active='false'] {
+  position: absolute;
+  inset: 0 auto auto 0;
+  z-index: 0;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(6px) scale(.992);
+}
+
+.viewSwitcherButton,
+.variantButton {
+  transition:
+    color 200ms var(--race-motion, cubic-bezier(.18, .76, .18, 1)),
+    background-color 200ms var(--race-motion, cubic-bezier(.18, .76, .18, 1)),
+    border-color 200ms var(--race-motion, cubic-bezier(.18, .76, .18, 1)),
+    transform 160ms var(--race-motion, cubic-bezier(.18, .76, .18, 1));
+}
+
+.viewSwitcherButton:active,
+.variantButton:active {
+  transform: scale(.985);
+}
+
+.variantSwapActive {
+  animation: variant-value-swap 220ms var(--race-motion, cubic-bezier(.18, .76, .18, 1)) both;
+}
+
+.compareNotice {
+  will-change: opacity, transform;
+  animation: compare-notice-enter 200ms var(--race-motion, cubic-bezier(.18, .76, .18, 1)) both;
+}
+
+.compareNotice[data-tone='added'] {
+  border-color: #79dbac;
+  background: #14271f;
+}
+
+.compareNotice[data-tone='removed'] {
+  border-color: var(--vehicle-edge-bright, #737478);
+  background: var(--vehicle-control, #222325);
+}
+
+@keyframes gallery-angle-enter {
+  from {
+    opacity: 0;
+    transform: scale(1.024);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes lightbox-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(.978);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes lightbox-exit {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(.982);
+  }
+}
+
+@keyframes lightbox-backdrop-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes lightbox-backdrop-exit {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes view-panel-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(.992);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes variant-value-swap {
+  from {
+    opacity: .28;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes compare-notice-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .galleryImgIncoming,
+  .lightboxImgIncoming,
+  .galleryDialogMotion[open],
+  .galleryDialogMotion[open]::backdrop,
+  .galleryDialogMotion[open][data-closing='true'],
+  .galleryDialogMotion[open][data-closing='true']::backdrop,
+  .viewPanel[data-active='true'][data-animate='true'],
+  .variantSwapActive,
+  .compareNotice {
+    animation: none !important;
+  }
+
+  .previewButton,
+  .previewButton img,
+  .viewSwitcherButton,
+  .variantButton,
+  .viewPanel {
+    transition: none !important;
+  }
+}
+.sectionNav {
+  position: sticky;
+  z-index: 5;
+  top: var(--detail-sticky-top, var(--race-header-height));
+  display: flex;
+  gap: clamp(.2rem, 1vw, .65rem);
+  overflow-x: auto;
+  padding: .22rem;
+  border-block: 1px solid var(--vehicle-edge);
+  margin-bottom: .75rem;
+  background: var(--vehicle-deep);
+}
+
+.sectionNav a {
+  flex: 0 0 auto;
+  display: grid;
+  min-height: 44px;
+  place-items: center;
+  padding-inline: clamp(.45rem, 2vw, .95rem);
+  border-bottom: 2px solid transparent;
+  color: var(--vehicle-muted);
+  font-size: .82rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.sectionNav a:hover,
+.sectionNav a[aria-current='location'] {
+  color: var(--vehicle-text);
+  border-bottom-color: var(--vehicle-red);
+}
+
+.sectionNav a:focus-visible { outline-offset: -2px; }
+.sectionAnchor,
+.sectionAnchor :is(a, button) { scroll-margin-top: var(--detail-anchor-offset, calc(var(--race-header-height) + 64px)); }
+
+.readingArea {
+  --vehicle-panel: var(--color-surface-white);
+  --vehicle-control: var(--color-surface-white);
+  --vehicle-muted: var(--color-ink-muted);
+  --vehicle-edge: var(--color-border-light);
+  --vehicle-edge-bright: var(--color-border-light);
+  position: relative;
+  grid-template-columns: minmax(0, 1fr);
+  padding: clamp(.9rem, 2.4vw, 1.85rem);
+  border-radius: var(--radius-card);
+  background: linear-gradient(180deg, var(--color-surface-white), var(--color-surface-light) 10rem);
+  color: var(--color-ink-dark);
+}
+
+.readingArea::before {
+  position: absolute;
+  inset: auto .25rem 100%;
+  height: .75rem;
+  background: linear-gradient(transparent, var(--color-border-light));
+  content: '';
+  pointer-events: none;
+}
+
+.readingVariants { grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); }
+.readingVariants button:hover,
+.readingVariants button[aria-pressed='true'] {
+  border-color: var(--color-danger);
+  background: #fff1f3;
+  color: var(--color-ink-dark);
+}

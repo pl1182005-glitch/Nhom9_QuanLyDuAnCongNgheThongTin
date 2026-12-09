@@ -10,6 +10,12 @@ import {
   type UserProfile,
 } from '../services/apiClient';
 
+export const ADMIN_PORTAL_PATH = '/admin/';
+
+export function isAdminPortalUser(user: Pick<UserProfile, 'roles'> | null | undefined): boolean {
+  return Boolean(user?.roles?.includes('SuperAdmin'));
+}
+
 interface AuthState {
   user: UserProfile | null;
   isRestoringSession: boolean;
@@ -17,7 +23,7 @@ interface AuthState {
   authModalTab: 'login' | 'register';
   openAuthModal: (tab?: 'login' | 'register') => void;
   closeAuthModal: () => void;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string) => Promise<UserProfile>;
   registerAndLogin: (email: string, password: string, fullName: string, phoneNumber?: string) => Promise<void>;
   tryRestoreSession: () => Promise<void>;
   logout: () => Promise<void>;
@@ -31,7 +37,8 @@ export const useAuthStore = create<AuthState>((set) => {
 
   return {
     user: null,
-    isRestoringSession: hasCsrfSessionCookie(),
+    // Keep SSR & initial client hydration identical; tryRestoreSession sets true in Client useEffect if XSRF-TOKEN exists
+    isRestoringSession: false,
     isAuthModalOpen: false,
     authModalTab: 'login',
 
@@ -42,6 +49,7 @@ export const useAuthStore = create<AuthState>((set) => {
       const res = await loginApi(email, password);
       setApiAccessToken(res.accessToken);
       set({ user: res.user, isAuthModalOpen: false, isRestoringSession: false });
+      return res.user;
     },
 
     registerAndLogin: async (email, password, fullName, phoneNumber) => {
@@ -57,14 +65,8 @@ export const useAuthStore = create<AuthState>((set) => {
         return;
       }
       set({ isRestoringSession: true });
-      try {
-        const res = await refreshSessionApi();
-        setApiAccessToken(res.accessToken);
-        set({ user: res.user, isRestoringSession: false });
-      } catch {
-        setApiAccessToken(null);
-        set({ user: null, isRestoringSession: false });
-      }
+      await refreshSessionApi();
+      set({ isRestoringSession: false });
     },
 
     logout: async () => {

@@ -1,5 +1,7 @@
 # Deployment, SQL Server, Microservices & SSMS Setup Guide – AUTO360
 
+> Tài liệu này lưu hướng dẫn triển khai của backend ASP.NET Core trước khi chuyển đổi. Với NestJS và Next.js hiện tại, xem [Khởi chạy nhanh](QUICK_START.md) và [Startup Manager](STARTUP_MANAGER.md).
+
 > **Nguyên tắc bảo mật:** Tuyệt đối **không lưu mật khẩu SQL Server, JWT Secret, RabbitMQ password hoặc API Key** trong mã nguồn Git. Toàn bộ thông tin nhạy cảm sử dụng `.NET User Secrets` (khi chạy native Windows) hoặc `.env` (git-ignored, khi chạy Docker Compose) / Secret Manager ở Production.
 
 ---

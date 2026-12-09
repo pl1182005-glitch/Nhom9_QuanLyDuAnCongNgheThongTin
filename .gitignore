@@ -9,10 +9,13 @@ coverage/
 appsettings.Local.json
 secrets.json
 
-# Node / Frontend / Vite
+# Node / Frontend / Next.js / NestJS
 node_modules/
 dist/
 dist-ssr/
+.next/
+frontend/admin/out/
+next-env.d.ts
 *.local
 *.tsbuildinfo
 .env
@@ -35,7 +38,10 @@ Thumbs.db
 !.vscode/extensions.json
 .idea/
 .vieforge/
+/.runtime/
+**/.runtime/
 .agents/mcp_config.json
+system_prompts_leaks/
 
 # SQL Server local backups (never commit large binary dumps)
 *.bak

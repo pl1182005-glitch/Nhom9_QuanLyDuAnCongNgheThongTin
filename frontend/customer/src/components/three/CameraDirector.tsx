@@ -1,3 +1,5 @@
+'use client';
+
 import { useEffect, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
@@ -12,6 +14,14 @@ interface CameraDirectorProps {
   resetCounter: number;
 }
 
+function getResponsiveStudioFov(preset: Asset3DCameraPreset, viewportWidth: number): number {
+  // Keep interior view true to preset; widen exterior framing slightly on compact mobile canvases
+  if (preset.code === 'INTERIOR') return preset.fov;
+  if (viewportWidth < 520) return Math.min(preset.fov + 7, 50);
+  if (viewportWidth < 900) return Math.min(preset.fov + 3, 46);
+  return preset.fov;
+}
+
 export function CameraDirector({
   activePreset,
   autoRotate,
@@ -19,17 +29,27 @@ export function CameraDirector({
   resetCounter,
 }: CameraDirectorProps) {
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
-  const { camera } = useThree();
+  const { camera, size } = useThree();
   const desiredPos = useRef(new THREE.Vector3(...activePreset.position));
   const desiredTarget = useRef(new THREE.Vector3(...activePreset.target));
-  const desiredFov = useRef(activePreset.fov);
+  const desiredFov = useRef(getResponsiveStudioFov(activePreset, size.width));
   const initialized = useRef(false);
   const isTransitioning = useRef(false);
+  const lastPresetKeyRef = useRef<string>('');
 
+  const presetKey = `${activePreset.code}|${activePreset.position.join(',')}|${activePreset.target.join(',')}|${activePreset.fov}|${resetCounter}`;
+
+  // Only start a camera glide when the preset coordinates or explicit resetCounter actually change.
+  // Re-renders from paint/option updates or door toggles never disturb the user's current camera angle.
   useEffect(() => {
+    if (initialized.current && lastPresetKeyRef.current === presetKey) {
+      return;
+    }
+    lastPresetKeyRef.current = presetKey;
+
     desiredPos.current.set(...activePreset.position);
     desiredTarget.current.set(...activePreset.target);
-    desiredFov.current = activePreset.fov;
+    desiredFov.current = getResponsiveStudioFov(activePreset, size.width);
 
     if (!initialized.current && controlsRef.current) {
       camera.position.copy(desiredPos.current);
@@ -44,7 +64,17 @@ export function CameraDirector({
     }
 
     isTransitioning.current = true;
-  }, [activePreset, resetCounter, camera]);
+  }, [presetKey, activePreset, camera, size.width]);
+
+  // Adjust FOV smoothly on viewport width change without overriding user orbit position/target
+  useEffect(() => {
+    const nextFov = getResponsiveStudioFov(activePreset, size.width);
+    desiredFov.current = nextFov;
+    if (!isTransitioning.current && camera instanceof THREE.PerspectiveCamera) {
+      camera.fov = nextFov;
+      camera.updateProjectionMatrix();
+    }
+  }, [activePreset, size.width, camera]);
 
   useFrame((_, delta) => {
     if (!isTransitioning.current || !controlsRef.current) return;

@@ -17,6 +17,11 @@ export function hasCsrfSessionCookie(): boolean {
   return /(?:^|;\s*)XSRF-TOKEN=/.test(document.cookie);
 }
 
+async function withAuthSessionLock<T>(operation: () => Promise<T>): Promise<T> {
+  // Admin uses the same origin-wide lock for requests that rotate or delete cookies.
+  return await (navigator.locks?.request('auto360-auth-session', operation) ?? operation());
+}
+
 export function setApiAccessToken(token: string | null): void {
   inMemoryAccessToken = token;
 }
@@ -30,12 +35,12 @@ export function registerAuthCallbacks(
 }
 
 export const apiClient = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL ?? '',
+  baseURL: process.env.NEXT_PUBLIC_API_BASE_URL ?? '',
   withCredentials: true,
   withXSRFToken: true,
   xsrfCookieName: 'XSRF-TOKEN',
   xsrfHeaderName: 'X-XSRF-TOKEN',
-  timeout: 15000,
+  timeout: 25000,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -53,16 +58,20 @@ apiClient.interceptors.request.use((config) => {
   return config;
 });
 
-async function runSingleFlightRefresh(): Promise<string | null> {
+export async function refreshSessionApi(): Promise<string | null> {
   if (!hasCsrfSessionCookie()) return null;
 
   if (!refreshInFlight) {
-    refreshInFlight = apiClient
-      .post<AuthTokenResponse>('/api/v1/auth/refresh')
+    refreshInFlight = withAuthSessionLock(async () => {
+      if (!hasCsrfSessionCookie()) return null;
+      const { data } = await apiClient.post<AuthTokenResponse>('/api/v1/auth/refresh');
+      return data;
+    })
       .then((res) => {
-        inMemoryAccessToken = res.data.accessToken;
-        onSessionRefreshCallback?.(res.data);
-        return res.data.accessToken;
+        inMemoryAccessToken = res?.accessToken ?? null;
+        if (res) onSessionRefreshCallback?.(res);
+        else onSessionExpiredCallback?.();
+        return inMemoryAccessToken;
       })
       .catch(() => {
         inMemoryAccessToken = null;
@@ -92,7 +101,7 @@ apiClient.interceptors.response.use(
       !isNoBearerAuthPath(original.url)
     ) {
       original._retriedAfterRefresh = true;
-      const refreshedToken = await runSingleFlightRefresh();
+      const refreshedToken = await refreshSessionApi();
       if (refreshedToken) {
         original.headers.Authorization = `Bearer ${refreshedToken}`;
         return apiClient.request(original);
@@ -182,6 +191,14 @@ export interface CarCardItem {
   variantCount: number;
 }
 
+export interface CarSpecificationItem {
+  category: string;
+  specKey: string;
+  specLabel: string;
+  specValue: string;
+  unit: string | null;
+}
+
 export interface CarVariantDetail {
   id: string;
   name: string;
@@ -202,6 +219,14 @@ export interface CarVariantDetail {
   transmission: string;
   isDefaultVariant: boolean;
   has3DAsset: boolean;
+  specifications?: CarSpecificationItem[];
+}
+
+export interface CarGalleryItem {
+  url: string;
+  thumbnailUrl: string;
+  alt: string;
+  imageType: string;
 }
 
 export interface CarDetailResponse {
@@ -218,6 +243,7 @@ export interface CarDetailResponse {
   isIllustrativeData: boolean;
   variants: CarVariantDetail[];
   images: string[];
+  gallery?: CarGalleryItem[];
 }
 
 export interface Asset3DMaterialMapping {
@@ -231,6 +257,7 @@ export interface Asset3DMeshMapping {
   optionCode: string;
   targetMeshPattern: string;
   actionType: 'ToggleVisibility' | 'SwapGroup';
+  groupKey?: string | null;
   defaultVisible: boolean;
 }
 
@@ -389,7 +416,9 @@ export interface SavedConfigurationDto {
 // API Functions (All routed through AUTO360.Gateway :5000)
 // ============================================================================
 export async function loginApi(email: string, password: string): Promise<AuthTokenResponse> {
-  const { data } = await apiClient.post<AuthTokenResponse>('/api/v1/auth/login', { email, password });
+  const { data } = await withAuthSessionLock(() =>
+    apiClient.post<AuthTokenResponse>('/api/v1/auth/login', { email, password }),
+  );
   return data;
 }
 
@@ -403,13 +432,8 @@ export async function registerApi(payload: {
   return data;
 }
 
-export async function refreshSessionApi(): Promise<AuthTokenResponse> {
-  const { data } = await apiClient.post<AuthTokenResponse>('/api/v1/auth/refresh');
-  return data;
-}
-
 export async function logoutApi(): Promise<void> {
-  await apiClient.post('/api/v1/auth/logout');
+  await withAuthSessionLock(() => apiClient.post('/api/v1/auth/logout'));
 }
 
 export async function fetchCatalogSummary(): Promise<CatalogSummaryResponse> {
@@ -430,10 +454,6 @@ export async function fetchCatalogLookups(): Promise<CatalogLookupsResponse> {
 export async function fetchCars(params: CarQueryParams = {}): Promise<PagedResponse<CarCardItem>> {
   const { data } = await apiClient.get<PagedResponse<CarCardItem>>('/api/v1/cars', { params });
   return data;
-}
-
-export async function fetchFeaturedCars(): Promise<PagedResponse<CarCardItem>> {
-  return fetchCars({ featured: true, page: 1, pageSize: 6 });
 }
 
 export async function fetchCarBySlug(slug: string): Promise<CarDetailResponse> {
@@ -497,4 +517,402 @@ export async function fetchMyConfigurations(): Promise<SavedConfigurationDto[]> 
 
 export async function deleteMyConfiguration(id: string): Promise<void> {
   await apiClient.delete(`/api/v1/configurations/${encodeURIComponent(id)}`);
+}
+
+// ============================================================================
+// Phase D — Inventory, Sales (Quotations & Orders) & Payment Sandbox DTOs
+// ============================================================================
+export interface ShowroomItem {
+  id: string;
+  code: string;
+  name: string;
+  city: string;
+  address: string;
+  phone: string;
+  openingHours: string;
+  availableVehicles: number;
+}
+
+export interface ShowroomAvailabilityItem {
+  showroomId: string;
+  showroomCode: string;
+  showroomName: string;
+  city: string;
+  modelSlug: string;
+  availableCount: number;
+}
+
+export interface SalesLineItemDto {
+  optionCode: string;
+  groupCode: string;
+  optionName: string;
+  retailPriceDelta: number;
+  effectivePriceDelta: number;
+  isIncludedFree: boolean;
+  includedByPackageCode: string | null;
+}
+
+export interface QuotationDto {
+  id: string;
+  quotationCode: string;
+  customerId: string;
+  customerName: string;
+  showroomId: string;
+  showroomCode: string;
+  showroomName: string;
+  savedConfigurationId: string | null;
+  shareCode: string | null;
+  carVariantId: string;
+  brandName: string;
+  modelName: string;
+  modelSlug: string;
+  variantName: string;
+  basePrice: number;
+  optionsTotal: number;
+  packageSavings: number;
+  grandTotal: number;
+  depositAmount: number;
+  notes: string | null;
+  expiresAtUtc: string;
+  createdAtUtc: string;
+  items: SalesLineItemDto[];
+}
+
+export interface OrderStatusHistoryDto {
+  id: string;
+  fromStatus: string;
+  toStatus: string;
+  reason: string;
+  actorName: string;
+  changedAtUtc: string;
+}
+
+export interface OrderSagaStateDto {
+  currentState: string;
+  reservationId: string | null;
+  paymentId: string | null;
+  compensationReason: string | null;
+  requiresReconciliation: boolean;
+  reconciliationNote: string | null;
+  updatedAtUtc: string;
+}
+
+export interface OrderDto {
+  id: string;
+  orderCode: string;
+  customerId: string;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string | null;
+  showroomId: string;
+  showroomCode: string;
+  showroomName: string;
+  quotationId: string | null;
+  savedConfigurationId: string | null;
+  shareCode: string | null;
+  carVariantId: string;
+  brandName: string;
+  modelName: string;
+  modelSlug: string;
+  variantName: string;
+  fulfillmentType: 'InStock' | 'MadeToOrder';
+  reservationId: string | null;
+  inventoryVehicleId: string | null;
+  vin: string | null;
+  reservationExpiresAtUtc: string | null;
+  paymentId: string | null;
+  paymentCode: string | null;
+  basePrice: number;
+  optionsTotal: number;
+  packageSavings: number;
+  grandTotal: number;
+  depositAmount: number;
+  status: string;
+  allowedNextStatuses: string[];
+  notes: string | null;
+  createdAtUtc: string;
+  updatedAtUtc: string;
+  sagaState: OrderSagaStateDto | null;
+  items: SalesLineItemDto[];
+  history: OrderStatusHistoryDto[];
+}
+
+export interface PaymentRecordDto {
+  id: string;
+  paymentCode: string;
+  idempotencyKey: string;
+  orderId: string;
+  orderCode: string;
+  customerId: string;
+  amount: number;
+  currency: string;
+  paymentMethod: string;
+  status: string;
+  isSandbox: boolean;
+  failureReason: string | null;
+  providerTransactionRef: string | null;
+  createdAtUtc: string;
+  completedAtUtc: string | null;
+  wasIdempotentReplay: boolean;
+}
+
+export interface OrderDepositResultDto {
+  order: OrderDto;
+  payment: PaymentRecordDto;
+  compensationTriggered: boolean;
+}
+
+export function extractApiErrorMessage(err: unknown, fallback: string): string {
+  if (axios.isAxiosError(err)) {
+    const data = err.response?.data as { detail?: string; title?: string } | undefined;
+    if (data?.detail) return data.detail;
+    if (data?.title) return data.title;
+  }
+  return fallback;
+}
+
+export async function fetchShowrooms(): Promise<ShowroomItem[]> {
+  const { data } = await apiClient.get<ShowroomItem[]>('/api/v1/showrooms');
+  return data;
+}
+
+export async function fetchInventoryAvailability(
+  modelSlug?: string,
+  showroomId?: string,
+): Promise<ShowroomAvailabilityItem[]> {
+  const { data } = await apiClient.get<ShowroomAvailabilityItem[]>('/api/v1/inventory/availability', {
+    params: {
+      ...(modelSlug ? { modelSlug } : {}),
+      ...(showroomId ? { showroomId } : {}),
+    },
+  });
+  return data;
+}
+
+export async function createQuotationApi(payload: {
+  showroomId: string;
+  carVariantId?: string;
+  shareCode?: string;
+  selectedOptionCodes?: string[];
+  notes?: string;
+}): Promise<QuotationDto> {
+  const { data } = await apiClient.post<QuotationDto>('/api/v1/quotations', payload);
+  return data;
+}
+
+export async function fetchMyQuotations(): Promise<QuotationDto[]> {
+  const { data } = await apiClient.get<QuotationDto[]>('/api/v1/quotations/my');
+  return data;
+}
+
+export async function createOrderApi(payload: {
+  showroomId: string;
+  quotationId?: string;
+  carVariantId?: string;
+  shareCode?: string;
+  selectedOptionCodes?: string[];
+  fulfillmentType?: 'InStock' | 'MadeToOrder';
+  allowMadeToOrderFallback?: boolean;
+  customerPhone?: string;
+  notes?: string;
+}): Promise<OrderDto> {
+  const { data } = await apiClient.post<OrderDto>('/api/v1/orders', payload);
+  return data;
+}
+
+export async function fetchMyOrders(): Promise<OrderDto[]> {
+  const { data } = await apiClient.get<OrderDto[]>('/api/v1/orders/my');
+  return data;
+}
+
+export async function payOrderDepositApi(
+  orderId: string,
+  payload: {
+    paymentMethod: string;
+    simulateOutcome: 'Success' | 'Fail';
+  },
+  idempotencyKey: string,
+): Promise<OrderDepositResultDto> {
+  const { data } = await apiClient.post<OrderDepositResultDto>(
+    `/api/v1/orders/${encodeURIComponent(orderId)}/deposit`,
+    { ...payload, idempotencyKey },
+    { headers: { 'Idempotency-Key': idempotencyKey } },
+  );
+  return data;
+}
+
+export async function cancelMyOrderApi(orderId: string, reason?: string): Promise<OrderDto> {
+  const { data } = await apiClient.post<OrderDto>(
+    `/api/v1/orders/${encodeURIComponent(orderId)}/cancel`,
+    { reason: reason ?? null },
+  );
+  return data;
+}
+
+// ============================================================================
+// Phase E — Appointments, CMS & Notifications DTOs and APIs
+// ============================================================================
+export interface AppointmentSlotItem {
+  id: string;
+  showroomId: string;
+  showroomCode: string;
+  showroomName: string;
+  timeSlot: string;
+  maxCapacity: number;
+  bookedCount: number;
+  remainingCapacity: number;
+  isActive: boolean;
+}
+
+export interface AppointmentItem {
+  id: string;
+  appointmentCode: string;
+  customerId: string;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+  showroomId: string;
+  showroomCode: string;
+  showroomName: string;
+  appointmentSlotId: string;
+  modelSlug: string | null;
+  modelName: string | null;
+  appointmentType: string;
+  scheduledDate: string;
+  timeSlot: string;
+  status: 'Pending' | 'Confirmed' | 'Completed' | 'Cancelled' | 'NoShow';
+  assignedStaffName: string | null;
+  notes: string | null;
+  cancelReason: string | null;
+  createdAtUtc: string;
+}
+
+export interface CmsBannerItem {
+  id: string;
+  title: string;
+  subtitle: string | null;
+  badgeText: string | null;
+  imageUrl: string;
+  ctaLabel: string | null;
+  ctaUrl: string | null;
+  placement: string;
+  displayOrder: number;
+}
+
+export interface CmsArticleItem {
+  id: string;
+  title: string;
+  slug: string;
+  category: string;
+  summary: string;
+  contentHtml: string;
+  coverImageUrl: string | null;
+  authorName: string;
+  isFeatured: boolean;
+  publishedAtUtc: string | null;
+}
+
+export interface CmsPromotionItem {
+  id: string;
+  code: string;
+  title: string;
+  slug: string;
+  summary: string;
+  termsHtml: string | null;
+  discountLabel: string;
+  bannerImageUrl: string | null;
+  applicableBrandSlug: string | null;
+  startsAtUtc: string;
+  endsAtUtc: string;
+}
+
+export interface NotificationItem {
+  id: string;
+  userId: string;
+  category: string;
+  title: string;
+  message: string;
+  actionUrl: string | null;
+  relatedEntityId: string | null;
+  isRead: boolean;
+  readAtUtc: string | null;
+  createdAtUtc: string;
+}
+
+export async function fetchAppointmentSlots(
+  showroomId?: string,
+  date?: string,
+): Promise<AppointmentSlotItem[]> {
+  const { data } = await apiClient.get<AppointmentSlotItem[]>('/api/v1/appointments/slots', {
+    params: { ...(showroomId ? { showroomId } : {}), ...(date ? { date } : {}) },
+  });
+  return data;
+}
+
+export async function bookAppointmentApi(payload: {
+  showroomId: string;
+  appointmentSlotId: string;
+  scheduledDate: string;
+  appointmentType: 'TestDrive' | 'Consultation';
+  modelSlug?: string | null;
+  customerPhone: string;
+  notes?: string | null;
+}): Promise<AppointmentItem> {
+  const { data } = await apiClient.post<AppointmentItem>('/api/v1/appointments', payload);
+  return data;
+}
+
+export async function fetchMyAppointments(): Promise<AppointmentItem[]> {
+  const { data } = await apiClient.get<AppointmentItem[]>('/api/v1/appointments/my');
+  return data;
+}
+
+export async function cancelMyAppointmentApi(id: string, reason?: string): Promise<AppointmentItem> {
+  const { data } = await apiClient.post<AppointmentItem>(
+    `/api/v1/appointments/${encodeURIComponent(id)}/cancel`,
+    { reason: reason ?? null },
+  );
+  return data;
+}
+
+export async function fetchCmsBanners(placement?: string): Promise<CmsBannerItem[]> {
+  const { data } = await apiClient.get<CmsBannerItem[]>('/api/v1/cms/banners', {
+    params: placement ? { placement } : undefined,
+  });
+  return data;
+}
+
+export async function fetchCmsArticles(category?: string): Promise<CmsArticleItem[]> {
+  const { data } = await apiClient.get<CmsArticleItem[]>('/api/v1/cms/articles', {
+    params: category ? { category } : undefined,
+  });
+  return data;
+}
+
+export async function fetchCmsPromotions(brand?: string): Promise<CmsPromotionItem[]> {
+  const { data } = await apiClient.get<CmsPromotionItem[]>('/api/v1/cms/promotions', {
+    params: brand ? { brand } : undefined,
+  });
+  return data;
+}
+
+export async function fetchMyNotifications(limit = 20): Promise<NotificationItem[]> {
+  const { data } = await apiClient.get<NotificationItem[]>('/api/v1/notifications/my', {
+    params: { limit },
+  });
+  return data;
+}
+
+export async function fetchUnreadNotificationCount(): Promise<{ unreadCount: number }> {
+  const { data } = await apiClient.get<{ unreadCount: number }>('/api/v1/notifications/unread-count');
+  return data;
+}
+
+export async function markNotificationReadApi(id: string): Promise<void> {
+  await apiClient.patch(`/api/v1/notifications/${encodeURIComponent(id)}/read`);
+}
+
+export async function markAllNotificationsReadApi(): Promise<{ updated: number }> {
+  const { data } = await apiClient.post<{ updated: number }>('/api/v1/notifications/read-all');
+  return data;
 }

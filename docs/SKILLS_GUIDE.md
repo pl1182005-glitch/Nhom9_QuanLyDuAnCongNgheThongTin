@@ -4,9 +4,11 @@
 
 Chọn Skill chính theo phần việc đang làm. Mở Skill phụ khi có mục tiêu kiểm tra cụ thể. Với tác vụ nhiều lớp, áp dụng từng nhóm ở bước tương ứng. Nếu Skill chưa có hoặc công cụ không hỗ trợ, tiếp tục bằng quy tắc workspace, tài liệu liên quan và lệnh sẵn có.
 
+Khi cần hướng dẫn bổ sung, tìm và đọc `SKILL.md` phù hợp trong bản clone cục bộ `system_prompts_leaks/`. Nếu trùng tên, ưu tiên bản trong `.agents/skills/`. Áp dụng phần tương thích với công cụ và Design System của AUTO360.
+
 - **Planning và Architecture** — `auto360-architecture` cho cấu trúc module, layer và luồng nội bộ. Dùng `auto360-microservices` làm Skill chính nếu quyết định thay đổi ranh giới service, event, gateway hoặc triển khai phân tán. Thêm `brainstorming` khi đầu bài còn quyết định thiết kế và `writing-plans` khi cần kế hoạch nhiều bước.
 - **Customer Website Design** — `frontend-design` cho bố cục, trải nghiệm khám phá xe và art direction. Thêm `design-system` khi thay đổi token hoặc `ui-ux-pro-max` khi cần nghiên cứu pattern, responsive hoặc accessibility.
-- **Admin Dashboard Design** — `ui-ux-pro-max` cho luồng quản trị, bảng, biểu mẫu và trạng thái. Dùng theme và component Ant Design hiện có. Thêm `design-system` khi tác vụ liên quan đến token dùng chung.
+- **Admin Dashboard Design** — `ui-ux-pro-max` cho luồng quản trị, bảng, biểu mẫu và trạng thái. Dùng theme và component Ant Design hiện có. Thêm `dataviz` cho biểu đồ và KPI, hoặc `design-system` khi tác vụ liên quan đến token dùng chung.
 - **React Development** — `vercel-react-best-practices` cho data fetching, render và bundle trên React/Vite. Dùng `vercel-composition-patterns` khi thay đổi API component hoặc cấu trúc composition.
 - **Backend Microservices** — `auto360-backend` cho endpoint, validation và service logic. Chuyển sang `auto360-microservices` làm Skill chính nếu trọng tâm là YARP, hợp đồng liên service, Outbox/Inbox hoặc Saga.
 - **SQL Server Database** — `auto360-sql-server` cho EF Core, migration, query, index và concurrency trong DB của service. Thêm `auto360-performance` khi cần đo và tối ưu bottleneck.
@@ -32,10 +34,11 @@ Chọn Skill chính theo phần việc đang làm. Mở Skill phụ khi có mụ
 - [auto360-sql-server](../.agents/skills/auto360-sql-server/SKILL.md) — EF Core, schema, migration, seed, index và transaction theo service.
 - [auto360-threejs](../.agents/skills/auto360-threejs/SKILL.md) — R3F/Drei, GLB, sơn PBR, camera và asset mapping.
 
-### UI, React và nội dung (10)
+### UI, React và nội dung (11)
 
 - [banner-design](../.agents/skills/banner-design/SKILL.md) — Banner marketing hoặc hero khi cần một thiết kế riêng.
 - [brand](../.agents/skills/brand/SKILL.md) — Giọng điệu, nhận diện và tính nhất quán thương hiệu.
+- [dataviz](../.agents/skills/dataviz/SKILL.md) — Dạng biểu đồ, màu theo ý nghĩa dữ liệu, nhãn và tương tác cho KPI. Cài từ `system_prompts_leaks` tại commit `6a053c2`.
 - [design](../.agents/skills/design/SKILL.md) — Thiết kế logo, bộ nhận diện, banner và ấn phẩm theo phạm vi.
 - [design-system](../.agents/skills/design-system/SKILL.md) — Token, thông số component và quy ước hiển thị.
 - [frontend-design](../.agents/skills/frontend-design/SKILL.md) — Art direction và thiết kế màn hình mới hoặc cải tổ giao diện.
@@ -78,6 +81,8 @@ Kết quả quét YAML `name` và `description` ngày 27/11/2026. Số liệu đ
 Built-in được dò theo metadata. `agy-customizations` và `antigravity-guide` dùng khi cần kiểm tra discovery hoặc cách sử dụng agent. `automation` và `conversations` dành cho lịch chạy và quản lý phiên. `generative_ui`, `mcp-app-development` và `ui-plugin-navigation` hỗ trợ giao diện agent. `plugin`, `migrate-agent-settings` và `migrate-workflows` dành cho quản trị customization. `permissioned-github` áp dụng khi làm việc với GitHub trong môi trường giới hạn. `run-workflow` và `swarm` điều phối nhiều agent khi phù hợp với yêu cầu và quota. `swarm_monitor`, `swarm_narrator` và `swarm_pane` dành cho vai trò tương ứng trong phiên swarm.
 
 Antigravity hỗ trợ `AGENTS.md` ở root và discovery Skill từ `.agents/skills/`. Khi kiểm tra runtime, mục **Customizations → Rules / Skills** trong IDE cho thấy nguồn đang dùng. CLI có `/skills` để xem danh sách và `/skills reload` để nạp lại danh sách khi cần. Khi trùng tên, có thể mở trực tiếp đường dẫn workspace để chọn đúng bản. [Tài liệu discovery Antigravity](https://antigravity.google/docs/customization-discovery/), [tài liệu Rules](https://antigravity.google/docs/rules-workflows/), [tài liệu Agent Skills](https://antigravity.google/docs/skills/).
+
+Phiên 27/11/2026 đã kiểm tra đường dẫn, độ sâu và metadata trên đĩa. Việc nạp quy tắc và Skill trong phiên Antigravity vẫn cần kiểm tra trực tiếp. `agy` tương tác bị từ chối khi tạo `~/.gemini/antigravity-cli/` trong sandbox và yêu cầu truy cập cửa sổ IDE hết thời gian chờ.
 
 ## Skill trùng và chỉ dẫn chồng lấn
 

@@ -1,21 +1,24 @@
 # AUTO360 – Premium Automotive Digital Showroom & 3D Car Configurator
 
 > **Slogan:** *AUTO360 – Configure Your Dream Car.*  
-> **Kiến trúc chính thức:** **Microservices Architecture** (ASP.NET Core `.NET 10 LTS` + YARP API Gateway + Database-per-Service trên Microsoft SQL Server 2022 + RabbitMQ Event-Driven Architecture / Transactional Outbox / Idempotent Consumer + OpenTelemetry + Serilog + Docker Compose + Dual-SPA React 19 / Three.js / Ant Design 6)
+> **Kiến trúc chính thức:** **Microservices** với Node.js, NestJS và TypeScript, cùng Next.js cho Customer và Admin. Dữ liệu dùng SQL Server 2022, mỗi service một database. Giao tiếp sự kiện dùng RabbitMQ với Transactional Outbox và consumer idempotent. Customer dùng Three.js, Admin dùng Ant Design 6.
 
 ---
 
 ## 1. Trạng thái Dự án
 
 - **Phase 0 – Planning & Technical Validation:** Hoàn tất (3D GLB Color Interpolation POC — `7/7` Vitest PASS, `storage/models/poc-coupe.glb`).
-- **Phase 1 – Baseline Checkpoint (Legacy Monolith):** Đã lưu checkpoint Git tại tag **`v0.2.0-monolith-checkpoint`** (`d47b017`), bảo toàn mã nguồn cũ tại `backend/legacy/` và database lịch sử `AUTO360_DB` không xóa bỏ.
+- **Phase 1 – Baseline Checkpoint (Legacy Monolith):** Xem mã nguồn lịch sử tại tag **`v0.2.0-monolith-checkpoint`** (`d47b017`) và database lịch sử `AUTO360_DB`.
 - **Phase A – Microservices Architecture Migration:** Hoàn tất (30 Skills trong `.agents/skills/` bao gồm `auto360-microservices`, bộ tài liệu Microservices đầy đủ trong `docs/` kèm sơ đồ Mermaid, ADR chọn `RabbitMQ.Client 7.3.0` Apache-2.0 thay MassTransit commercial).
 - **Phase B – Core Microservices Vertical Slice (`v0.3.0-microservices-phaseB`):** Hoàn tất (`BuildingBlocks/*`, `AUTO360.Gateway :5000`, `Identity.API :5011` → `auto360_identity_db`, `Catalog.API :5012` → `auto360_catalog_db`).
-- **Phase C – Configurator Service & Luxury 3D Customer Portal (ĐÃ HOÀN TẤT & NGHIỆM THU):**
-  - `AUTO360.Configurator.API` (`:5013` → `auto360_configurator_db`, 10 bảng, 6 nhóm / 23 tùy chọn PBR / 6 quy tắc `Includes`/`Requires`/`Conflicts`, `OptionCompatibilityEngine` server-side, `ResilientCatalogPricingClient` + `CarPriceChangedConsumerHandler`, Outbox `ConfigurationSavedV1`, `ShareCode`, My Garage).
-  - Customer Portal (`frontend/customer`) đầy đủ: Trang chủ GSAP, Danh mục lọc URL-sync, Chi tiết xe đa phiên bản, **Showroom 3D & Car Configurator** (Three.js/R3F/Drei lazy-loaded, nội suy màu sơn PBR thời gian thực, 5 góc máy, tự động giải quyết xung đột gói, lưu & chia sẻ mã `A360-XXXXXXXX`), So sánh 2–4 xe, Garage cá nhân + silent 401 refresh interceptor.
-  - **Đã pass Code Review độc lập Phase C (7/7 Critical, 13/13 Important):** `17/17` xUnit Microservices Tests PASSED, Live 4-Service Gateway Smoke PASSED, `4/4` Customer Vitest & 2 Frontend Builds PASSED, `SECRET_HYGIENE_CLEAN`.
-- **Giai đoạn kế tiếp:** **Phase D – Inventory Service (`auto360_inventory_db`), Sales Service (`auto360_sales_db`), Payment Service (`auto360_payment_db`) & Order/Deposit Saga**.
+- **Phase C – Configurator Service & Luxury 3D Customer Portal (`v0.4.0-microservices-phaseC`):** Hoàn tất (`Configurator.API :5013` → `auto360_configurator_db`, `OptionCompatibilityEngine`, Customer Portal 3D Showroom/Configurator/Garage).
+- **Phase D – Business Core Microservices & Order/Deposit Saga (ĐÃ HOÀN TẤT & NGHIỆM THU):**
+  - **`AUTO360.Inventory.API`** (`:5014` → `auto360_inventory_db`, 7 bảng): 3 Showrooms, 12 xe VIN, giữ chỗ concurrency an toàn (`UPDLOCK, READPAST`, `RowVersion`, `UX_VehicleReservations_ActiveVehicle`, `UX_VehicleReservations_ActiveOrder`), expiration reaper 30s, Branch Scoping & S2S HMAC Auth.
+  - **`AUTO360.Payment.API`** (`:5016` → `auto360_payment_db`, 5 bảng): Sandbox Deposit có Idempotency theo `(CustomerId, IdempotencyKey)` + `RequestHash`, `UX_Payments_SucceededOrder`, Refund RBAC (`payment.refund`) + Branch Scoping theo `ShowroomId`.
+  - **`AUTO360.Sales.API`** (`:5015` → `auto360_sales_db`, 9 bảng): Quotations 7 ngày, Orders (`OrderStateMachine`), **Order & Deposit Saga Orchestrator** (khóa VIN + tự động bù trừ giải phóng VIN khi thanh toán thất bại/hủy/hết hạn + 4 Idempotent Saga Consumers), phân quyền RBAC theo từng transition + Branch Scoping.
+  - **Customer Portal Checkout & `/orders`:** `CheckoutDrawerModal` trong Studio 3D + trang `OrdersPage` với Order Timeline, Saga Telemetry, thanh toán Sandbox `Idempotency-Key` bền vững và demo Saga Compensation.
+  - **Đã pass Code Review độc lập Phase D (9/9 Critical, 8/8 Important):** **`29/29`** xUnit Tests PASSED trên 6 SQL Server DB thật, Startup Manager (`Smoke.Tests.ps1` + `./run -Doctor`) & Live 7-Service Gateway Smoke PASSED, `4/4` Customer Vitest & 2 Frontend Builds PASSED, `SECRET_HYGIENE_CLEAN`.
+- **Giai đoạn kế tiếp:** **Phase E – Appointment Service (`auto360_appointment_db`), CMS Service (`auto360_cms_db`), Notification Service (`auto360_notification_db`, SignalR) & Full Admin Portal**.
 
 Xem chi tiết tại [docs/PROGRESS.md](docs/PROGRESS.md), [docs/MICROSERVICES_ARCHITECTURE.md](docs/MICROSERVICES_ARCHITECTURE.md) và [docs/TEST_REPORT.md](docs/TEST_REPORT.md).
 
@@ -30,18 +33,10 @@ AUTO360/
 ├── .env.example                         # Mẫu biến môi trường (0 mật khẩu thật)
 ├── .dockerignore
 ├── frontend/
-│   ├── customer/                        # React 19 + TS + Vite 8 + Tailwind 4 + Three/R3F/Drei + GSAP/Motion
-│   └── admin/                           # React 19 + TS + Vite 8 + Ant Design 6 + Recharts (/admin)
-├── backend/
-│   ├── AUTO360.sln                      # 9 project .NET 10 (5 BuildingBlocks + Gateway + Identity + Catalog + Tests)
-│   ├── src/
-│   │   ├── BuildingBlocks/              # Contracts, Security, Observability, Web, Messaging (Outbox/Inbox)
-│   │   ├── ApiGateway/AUTO360.Gateway/  # YARP Reverse Proxy (:5000)
-│   │   └── Services/
-│   │       ├── Identity/AUTO360.Identity.API/   # (:5011) -> auto360_identity_db
-│   │       └── Catalog/AUTO360.Catalog.API/     # (:5012) -> auto360_catalog_db
-│   ├── tests/AUTO360.Microservices.Tests/       # 13 kiểm thử tự động (Isolation, Security, Outbox, Idempotency)
-│   └── legacy/                                  # Bảo toàn nguyên vẹn Phase 1 Modular Monolith
+│   ├── customer/                        # Next.js + TypeScript + Tailwind 4 + Three/R3F/Drei
+│   └── admin/                           # Next.js + TypeScript + Ant Design 6 (/admin/)
+├── backend-node/                        # NestJS Gateway và sáu service nghiệp vụ
+│   └── src/common/services.json         # Cổng, database và dependency của các service
 ├── database/
 │   ├── scripts/                         # identity_001_Initial.sql, catalog_001_Initial.sql (EF Core Idempotent DDL)
 │   ├── seeds/                           # Script đối chiếu SSMS
@@ -55,39 +50,22 @@ AUTO360/
 
 ---
 
-## 3. Hướng dẫn Chạy Hệ thống (Phase B Microservices)
+## 3. Khởi chạy AUTO360 trên Windows
 
-### 3.1 Chế độ Hybrid (Khuyên dùng khi phát triển trên Windows + SQL Server 2022)
-1. Thiết lập `.NET User Secrets` cho từng service (xem chi tiết trong [docs/DEPLOYMENT_GUIDE.md](docs/DEPLOYMENT_GUIDE.md)).
-2. Chạy Migration độc lập cho từng service DB:
-   ```powershell
-   dotnet ef database update --project backend\src\Services\Identity\AUTO360.Identity.API --startup-project backend\src\Services\Identity\AUTO360.Identity.API
-   dotnet ef database update --project backend\src\Services\Catalog\AUTO360.Catalog.API --startup-project backend\src\Services\Catalog\AUTO360.Catalog.API
-   ```
-3. Khởi chạy hạ tầng RabbitMQ + Jaeger bằng Docker (khi máy đã cài Docker Desktop):
-   ```powershell
-   copy .env.example .env   # điền giá trị bí mật cục bộ vào .env (git-ignored)
-   docker compose --profile infra up -d
-   ```
-4. Khởi chạy 3 tiến trình Backend (mỗi lệnh trong 1 terminal PowerShell):
-   ```powershell
-   dotnet run --project backend\src\Services\Identity\AUTO360.Identity.API --urls http://localhost:5011
-   dotnet run --project backend\src\Services\Catalog\AUTO360.Catalog.API --urls http://localhost:5012
-   dotnet run --project backend\src\ApiGateway\AUTO360.Gateway --urls http://localhost:5000
-   ```
-   - **API Gateway (Điểm vào duy nhất):** `http://localhost:5000` (`/health/live`, `/gateway/info` ở Dev)
-   - **Identity Swagger (Dev):** `http://localhost:5011/swagger`
-   - **Catalog Swagger (Dev):** `http://localhost:5012/swagger`
-5. Khởi chạy Customer Portal (`:5173`) & Admin Portal (`:5174/admin/`):
-   ```powershell
-   cd frontend\customer && npm run dev
-   cd frontend\admin && npm run dev
-   ```
+Mở PowerShell tại thư mục gốc và chạy `./run`. Launcher khởi chạy NestJS và Next.js rồi tự mở một tab Customer. Truy cập Admin thủ công ở <http://localhost:5173/admin/> bằng tài khoản có vai trò `SuperAdmin`. Dùng `./status` để xem tiến trình và `./stop` khi kết thúc. Trên PowerShell 5.1 có thể dùng `.\run.cmd` nếu cần.
+
+Xem [Quick Start](docs/QUICK_START.md) để cấu hình lần đầu và [Startup Manager](docs/STARTUP_MANAGER.md) để tra các lệnh Doctor, restart và logs.
+
+### 3.1 Kiểm tra môi trường
+
+Dùng `./run -Doctor` để kiểm tra runtime Node.js, cấu hình, cổng và SQL Server. Dùng `./logs <service> -Errors` để đọc lỗi của một service. Xem [cấu hình NestJS và các database](docs/STARTUP_MANAGER.md#sql-server-và-migration).
 
 ### 3.2 Chạy Toàn bộ Kiểm thử Tự động
 ```powershell
-dotnet test backend\AUTO360.sln --verbosity normal
-cd frontend\customer && npm run test && npm run build
-cd frontend\admin && npm run build
-cd poc\3d-color-poc && npm run test
+npm --prefix backend-node run test
+npm --prefix backend-node run build
+npm --prefix frontend/customer run test
+npm --prefix frontend/customer run build
+npm --prefix frontend/admin run build
+npm --prefix poc/3d-color-poc run test
 ```
