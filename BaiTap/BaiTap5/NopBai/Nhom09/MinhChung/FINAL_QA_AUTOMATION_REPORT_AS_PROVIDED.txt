@@ -1,0 +1,151 @@
+# AUTO360 — FINAL QA AUTOMATION & VERIFICATION REPORT
+
+- **Project:** AUTO360 (`Nhom9_QuanLyDuAnCongNgheThongTin`)
+- **Branch / Base Commit:** `DỰ-ÁN-AUTO360` (`dc97947`)
+- **QA Execution Date:** 2026-12-23 (UTC+07:00)
+- **Scope:** `backend-node`, `frontend/customer`, `frontend/admin`, `poc/3d-color-poc`
+- **Overall Release Readiness Verdict:** **PASS** (4/4 modules tested, typechecked, and production-built with 0 failures, 0 skipped, 0 blocked)
+
+---
+
+## 1. Environment, Network & Lockfile Verification
+
+| Check | Command | Result | Evidence |
+|---|---|---|---|
+| Node.js Runtime | `node -v` | `v22.20.0` (PASS — meets 22.12+ LTS) | `execution-logs/01-env-and-network.log` |
+| npm CLI | `npm -v` | `10.9.3` (PASS) | `execution-logs/01-env-and-network.log` |
+| npm Registry | `npm config get registry` | `https://registry.npmjs.org/` | `execution-logs/01-env-and-network.log` |
+| DNS (`registry.npmjs.org`) | `Resolve-DnsName registry.npmjs.org -Type A` | Resolved (`104.16.x.x`), **No `EAI_AGAIN`** | `execution-logs/01-env-and-network.log` |
+| Registry Ping | `npm ping` | `PONG 322ms` (ExitCode `0`) | `execution-logs/01-env-and-network.log` |
+| Lockfile Installation | `npm ci --no-audit --no-fund` (Root, `backend-node`, `frontend/customer`, `frontend/admin`, `poc/3d-color-poc`) | All 5 lockfiles installed cleanly with **zero lockfile/version modifications** | `execution-logs/final-doctor.log` |
+| Startup Manager Doctor | `./run -Doctor` | **PASS** (ExitCode `0`; 9/9 SQL Server DBs connected & schema baseline verified; lockfiles verified) | `execution-logs/final-doctor.log` |
+| Startup Manager Smoke Tests | `scripts/startup/Smoke.Tests.ps1` | **PASS** (ExitCode `0`) | `execution-logs/final-startup-smoke-tests.log` |
+
+---
+
+## 2. Executive Summary Across All 4 Modules (Final Run)
+
+| Module | Test Framework | Test Files | Total Tests | Passed | Failed | Skipped | Blocked | Exit Code | Typecheck | Lint | Production Build | Final Verdict |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---|---|---|---|
+| `backend-node` | Vitest `3.2.7` | 3 | 22 | 22 | 0 | 0 | 0 | `0` | PASS (`3.29s`) | N/A (not configured) | PASS (`3.46s`) | **PASS** |
+| `frontend/customer` | Vitest `5.1.2` | 31 | 160 | 160 | 0 | 0 | 0 | `0` | PASS (`3.71s`) | N/A (not configured) | PASS (`29.45s`) | **PASS** |
+| `frontend/admin` | Node `22` `node:test` | 4 | 23 | 23 | 0 | 0 | 0 | `0` | PASS (`7.10s`) | N/A (not configured) | PASS (`37.59s`) | **PASS** |
+| `poc/3d-color-poc` | Vitest `5.1.2` | 2 | 7 | 7 | 0 | 0 | 0 | `0` | PASS (`3.58s`) | N/A (not configured) | PASS (`4.23s`) | **PASS** |
+| **TOTAL (4 Modules)** | — | **40** | **212** | **212** | **0** | **0** | **0** | **`0`** | **4/4 PASS** | **N/A** | **4/4 PASS** | **PASS** |
+
+> **Note on Lint:** None of the 4 modules defines a `lint` script or ESLint/Biome dependency in `package.json`. Per QA rules, no fake lint PASS is reported; strict TypeScript checking (`tsc --noEmit`) and Next.js build-time checks were executed and passed for every module.
+
+---
+
+## 3. Per-Module Detailed QA Reports
+
+### 3.1 Module: `backend-node` (NestJS Microservices + Gateway)
+
+| Stage | Command | Duration | Exit Code | Total | Passed | Failed | Skipped | Blocked | Status | Evidence File |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---|---|
+| Baseline Tests | `node .\node_modules\vitest\vitest.mjs run --reporter=verbose --reporter=json` | `2.92s` | `0` | 16 | 16 | 0 | 0 | 0 | PASS | `test-results/backend-node-baseline.json`, `execution-logs/baseline-backend-node-test.log` |
+| Final Tests (Post-Fix) | `node .\node_modules\vitest\vitest.mjs run --reporter=verbose --reporter=json` | `3.02s` | `0` | 22 | 22 | 0 | 0 | 0 | **PASS** | `test-results/backend-node-final.json`, `execution-logs/final-backend-node-test.log` |
+| Typecheck | `node .\node_modules\typescript\bin\tsc -p tsconfig.json --noEmit` | `3.29s` | `0` | — | — | — | — | — | **PASS** | `build-logs/final-typecheck-backend-node.log` |
+| Lint | Not configured in `package.json` | — | — | — | — | — | — | — | N/A | — |
+| Production Build | `node .\node_modules\typescript\bin\tsc -p tsconfig.json` | `3.46s` | `0` | — | — | — | — | — | **PASS** | `build-logs/final-build-backend-node.log` |
+
+**Coverage Highlights (`backend-node`):**
+- `option-compatibility.engine.spec.ts` (5 tests): Option compatibility rules, conflict detection, auto-resolution, package savings, unknown option rejection.
+- `sales.service.spec.ts` (2 tests): Contact-only unpriced vehicle guard on quotation and order creation before VIN reservation.
+- `core.spec.ts` (15 tests): ASP.NET V3 PBKDF2-HMAC-SHA512 hashing, S2S HMAC token signing/tamper rejection, `OrderStateMachine`, `AppointmentStateMachine`, CMS XSS/URL sanitization (including **DEF-001** protocol-relative/backslash open-redirect regression), JWT sign/verify/tamper/issuer rejection, `JwtAuthGuard` (401), `PermissionGuard` (401/403/allow), `InternalServiceGuard`, RFC 7807 `ProblemDetails` & `PagedResult` boundaries.
+
+---
+
+### 3.2 Module: `frontend/customer` (Next.js 15 + Three.js / R3F 3D Showroom)
+
+| Stage | Command | Duration | Exit Code | Total | Passed | Failed | Skipped | Blocked | Status | Evidence File |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---|---|
+| Baseline Tests | `node .\node_modules\vitest\vitest.mjs run --reporter=verbose --reporter=json` | `31.09s` | `0` | 160 | 160 | 0 | 0 | 0 | PASS | `test-results/frontend-customer-baseline.json`, `execution-logs/baseline-frontend-customer-test.log` |
+| Final Tests | `node .\node_modules\vitest\vitest.mjs run --reporter=verbose --reporter=json` | `27.96s` | `0` | 160 | 160 | 0 | 0 | 0 | **PASS** | `test-results/frontend-customer-final.json`, `execution-logs/final-frontend-customer-test.log` |
+| Typecheck | `node .\node_modules\typescript\bin\tsc --noEmit` | `3.71s` | `0` | — | — | — | — | — | **PASS** | `build-logs/final-typecheck-frontend-customer.log` |
+| Lint | Not configured in `package.json` | — | — | — | — | — | — | — | N/A | — |
+| Production Build | `node .\node_modules\next\dist\bin\next build` | `29.45s` | `0` | — | — | — | — | — | **PASS** | `build-logs/final-build-frontend-customer.log` |
+
+**Coverage Highlights (`frontend/customer`):**
+- 31 test files / 160 tests covering 3D door rigs across Audi, BMW, Ferrari, Lamborghini, Mercedes-Benz, Porsche, and Toyota, PBR `paintEngine`, `authStore` SuperAdmin redirect helpers, `vehicleShowroomCatalog`, `detailHandoff`, `compareLogic`, `configurationReviewLogic`, `configuratorOptionLogic`, `heroVideoLogic`, `formatters`, and `stageBackdrop`.
+- **DEF-004 Note:** Required root `package-lock.json` (`@designcodeio/threeui`) to be installed via `npm ci` for `next build` to compile `HeroAtelierStage.tsx`.
+
+---
+
+### 3.3 Module: `frontend/admin` (Next.js 15 Static Export + Ant Design 6 Admin Console)
+
+| Stage | Command | Duration | Exit Code | Total | Passed | Failed | Skipped | Blocked | Status | Evidence File |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---|---|
+| Baseline Tests | *No `test` script or test files existed* (DEF-003) | — | — | 0 | 0 | 0 | 0 | 0 | MISSING | `defect-log/defects.md` |
+| Final Tests (Added Suite) | `npm run test` (`node --import ./scripts/ts-test-loader.mjs --test "src/**/*.test.ts"`) | `1.05s` | `0` | 23 | 23 | 0 | 0 | 0 | **PASS** | `test-results/frontend-admin-final.tap`, `execution-logs/final-frontend-admin-test.log` |
+| Typecheck | `node .\node_modules\typescript\bin\tsc --noEmit` | `7.10s` | `0` | — | — | — | — | — | **PASS** | `build-logs/final-typecheck-frontend-admin.log` |
+| Lint | Not configured in `package.json` | — | — | — | — | — | — | — | N/A | — |
+| Production Build | `node .\node_modules\next\dist\bin\next build` | `37.59s` | `0` | — | — | — | — | — | **PASS** | `build-logs/final-build-frontend-admin.log` |
+
+**Added High-Value Test Suite (`frontend/admin`, 4 suites / 23 tests, zero dependency/lockfile drift):**
+1. `src/adminReturnTo.test.ts` (6 tests): Open-redirect prevention (`https://`, `//`, `/\`, `\t`, `\n`, `%2f`, `%5c`, `..`, `%2e%2e`), login redirect-loop prevention (`/login`, `/LOGIN/`, `/%6cogin/`), malformed percent-encoding safety.
+2. `src/dashboardLogic.test.ts` (4 tests): Global attention order aggregation across all 8 statuses, sync summary state machine (disabled/pending/full-ok/full-error/partial-warning/partial-info), strict KPI visual state (`0`/`[]` as `ready`, cached error as `stale`), changed-key diffing.
+3. `src/services/adminApi.test.ts` (4 tests): Axios credential & double-submit CSRF defaults, RFC 7807 `extractAdminError` precedence (`errors` -> `detail` -> `title` -> `Error.message` -> fallback), `getGatewayHealth` strict contract validation (200 Healthy / 503 Unhealthy / 200 Degraded / invalid schema throw), Bearer auth + URL-encoded setting key + order/refund payloads.
+4. `src/services/adminSession.test.ts` (9 tests): RBAC `hasAnyPermission` matrix (`SuperAdmin`, `SalesStaff`, `Customer`, malformed runtime payload), localized login error mapping (`ACCOUNT_LOCKED`, `401`, `429`, `500`), `signInAdmin` (`/login` -> `/admin-session` + `renewAt` math, 403 `denied`, expired TTL guard), `restoreAdminSession` (`XSRF-TOKEN` gate, concurrent request deduplication, 401/403 vs 503), `signOutAdmin`.
+
+---
+
+### 3.4 Module: `poc/3d-color-poc` (Vite + Three.js GLB Color Interpolation POC)
+
+| Stage | Command | Duration | Exit Code | Total | Passed | Failed | Skipped | Blocked | Status | Evidence File |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---|---|
+| Baseline Tests | `node .\node_modules\vitest\vitest.mjs run --reporter=verbose --reporter=json` | `3.01s` | `0` | 7 | 7 | 0 | 0 | 0 | PASS | `test-results/poc-3d-color-poc-baseline.json`, `execution-logs/baseline-poc-3d-color-poc-test.log` |
+| Final Tests | `node .\node_modules\vitest\vitest.mjs run --reporter=verbose --reporter=json` | `1.05s` | `0` | 7 | 7 | 0 | 0 | 0 | **PASS** | `test-results/poc-3d-color-poc-final.json`, `execution-logs/final-poc-3d-color-poc-test.log` |
+| Typecheck | `node .\node_modules\typescript\bin\tsc -b --noEmit` | `3.58s` | `0` | — | — | — | — | — | **PASS** | `build-logs/final-typecheck-poc-3d-color-poc.log` |
+| Lint | Not configured in `package.json` | — | — | — | — | — | — | — | N/A | — |
+| Production Build | `tsc -b && vite build` | `4.23s` | `0` | — | — | — | — | — | **PASS** | `build-logs/final-build-poc-3d-color-poc.log` |
+
+---
+
+## 4. Live Runtime Security, Auth, Validation & UI Verification
+
+Executed directly against the running AUTO360 stack (`http://localhost:5000` Gateway + `http://localhost:5173` Customer/Admin host):
+
+| Check Category | Checks Executed | Passed | Failed | Evidence |
+|---|---:|---:|---:|---|
+| Live Portal Routing (`/`, `/admin` 308, `/admin/`, `/admin/login/`) | 4 | 4 | 0 | `execution-logs/live-api-security-smoke.log` |
+| Gateway Health (`/health/live`, `/health/ready`) | 2 | 2 | 0 | `execution-logs/live-api-security-smoke.log` |
+| Public Catalog/Configurator/Inventory/CMS Endpoints | 4 | 4 | 0 | `execution-logs/live-api-security-smoke.log` |
+| Auth Guards (Unauthenticated & Invalid JWT -> `401`) | 7 | 7 | 0 | `execution-logs/live-api-security-smoke.log` |
+| CSRF Double-Submit Guard (`/api/v1/auth/refresh` without CSRF -> `403`) | 1 | 1 | 0 | `execution-logs/live-api-security-smoke.log` |
+| Request Payload Validation (Invalid login/register -> `400`) | 2 | 2 | 0 | `execution-logs/live-api-security-smoke.log` |
+| **Total Live Security/API Checks** | **20** | **20** | **0** | `execution-logs/live-api-security-smoke.log` |
+
+**Visual Screenshots Captured:**
+- `screenshots/customer-home.png` (`1,497,793 bytes`) — Verified Customer Showroom hero & navigation rendering at `http://localhost:5173/`.
+- `screenshots/admin-login.png` (`431,619 bytes`) — Verified Admin Operations Console split-screen login UI at `http://localhost:5173/admin/login/`.
+
+---
+
+## 5. Defects Found & Source Files Modified
+
+See full details in `defect-log/defects.md`.
+
+### Modified Files
+1. `backend-node/src/services/cms/html-sanitizer.ts` — Fixed **DEF-001** (blocked protocol-relative `//` and backslash `/\` open-redirect URLs in `sanitizeSafeUrl`).
+2. `backend-node/src/common/core.spec.ts` — Added 6 security/RBAC/error-contract regression tests (DEF-001, JWT sign/verify/tamper, `JwtAuthGuard`, `PermissionGuard`, `InternalServiceGuard`, RFC 7807 `ProblemDetails` & `PagedResult`).
+3. `frontend/admin/src/services/adminSession.ts` — Fixed **DEF-002** (added defensive `typeof navigator`, `typeof document`, and `Array.isArray` guards).
+4. `frontend/admin/package.json` — Added `"test"` script for **DEF-003** without modifying dependencies or `package-lock.json`.
+
+### Added Files
+5. `frontend/admin/scripts/ts-test-loader.mjs` — Native Node 22 ESM TypeScript test resolver.
+6. `frontend/admin/src/adminReturnTo.test.ts` — 6 security tests for open-redirect & login-loop protection.
+7. `frontend/admin/src/dashboardLogic.test.ts` — 4 tests for KPI aggregation, sync telemetry & visual state logic.
+8. `frontend/admin/src/services/adminApi.test.ts` — 4 tests for Axios CSRF/cookie defaults, RFC 7807 errors, Gateway health & API contracts.
+9. `frontend/admin/src/services/adminSession.test.ts` — 9 tests for RBAC matrix, login error localization, session verification & CSRF refresh flow.
+
+---
+
+## 6. QA_EVIDENCE Directory Inventory
+
+- `QA_EVIDENCE/FINAL_QA_REPORT.md` — This final report
+- `QA_EVIDENCE/defect-log/defects.md` — Full defect register (DEF-001 through DEF-005)
+- `QA_EVIDENCE/test-results/` — Machine-readable baseline & final test outputs (`backend-node-*.json`, `frontend-customer-*.json`, `poc-3d-color-poc-*.json`, `frontend-admin-final.tap`)
+- `QA_EVIDENCE/execution-logs/` — Timestamped execution logs with commands, durations, exit codes (`01-env-and-network.log`, `baseline-*.log`, `final-*.log`, `live-api-security-smoke.log`, `final-doctor.log`, `final-startup-smoke-tests.log`)
+- `QA_EVIDENCE/build-logs/` — Baseline & final typecheck and production build logs for all 4 modules
+- `QA_EVIDENCE/screenshots/` — Live rendered screenshots (`customer-home.png`, `admin-login.png`)

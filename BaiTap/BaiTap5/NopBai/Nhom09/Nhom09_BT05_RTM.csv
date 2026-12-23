@@ -1,0 +1,6 @@
+﻿Requirement ID,Requirement,WBS,Test Case IDs,Current result,Gap / Evidence needed
+Y01,"Danh mục, chi tiết/so sánh xe; showroom 3D và fallback",1.3.1; 1.3.2.2–1.3.2.3,TC-CAT-01; TC-3D-04; TC-3D-BND-01,Chưa chạy – Blocked,"Cần danh sách xe Published, asset hợp lệ và profile thiết bị/mạng chuẩn."
+Y02,Tương thích tùy chọn phía máy chủ,1.3.3.1,TC-RULE-01; TC-RULE-02,Chưa chạy – Blocked,PO/BA duyệt requires/excludes và dữ liệu option.
+Y03,Tính giá cấu hình phía máy chủ,1.3.3.2,TC-PRICE-02,Chưa chạy – Blocked,PO/BA duyệt bảng giá và quy tắc làm tròn/thuế nếu có.
+Y04,"AUTO360 Code, báo giá và lịch lái thử",1.3.4; 1.3.5,TC-CODE-03; TC-DRIVE-02,Chưa chạy – Blocked,"Cần dữ liệu snapshot, tài khoản và slot test."
+Y05,"RBAC/CMS, E2E và UAT",1.3.6; 1.3.7; 1.4.3,TC-AUTH-01; TC-E2E-01; TC-UAT-BND-01,Chưa chạy – Blocked,"Cần ma trận quyền, staging, ≥5 người dùng UAT."

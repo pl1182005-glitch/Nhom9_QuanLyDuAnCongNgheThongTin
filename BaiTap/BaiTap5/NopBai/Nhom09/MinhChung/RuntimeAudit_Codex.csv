@@ -1,0 +1,5 @@
+﻿Module,Test files,Runtime tests,Passed,Failed,Skipped,Blocked,Test framework,Test duration,Typecheck,Typecheck duration,Production build,Build duration,Overall
+backend-node,3,22,22,0,0,0,Vitest 3.2.7,3.02s,PASS,3.29s,PASS,3.46s,PASS
+frontend/customer,31,160,160,0,0,0,Vitest 5.1.2,27.96s,PASS,3.71s,PASS,29.45s,PASS
+frontend/admin,4,23,23,0,0,0,Node 22 node:test,1.05s,PASS,7.10s,PASS,37.59s,PASS
+poc/3d-color-poc,2,7,7,0,0,0,Vitest 5.1.2,1.05s,PASS,3.58s,PASS,4.23s,PASS
